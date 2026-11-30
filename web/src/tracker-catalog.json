@@ -1,6 +1,6 @@
 {
   "source": "Prowlarr/Indexers + Prowlarr/Prowlarr",
-  "sourceMetadataHash": "16088265af8a8604",
+  "sourceMetadataHash": "3fdb9b0a0453eb91",
   "definitionPaths": [
     "definitions/v11/0dayfiles-api.yml",
     "definitions/v11/0daykiev.yml",
@@ -85,7 +85,6 @@
     "definitions/v11/bwtorrents.yml",
     "definitions/v11/byrbt.yml",
     "definitions/v11/byrutor.yml",
-    "definitions/v11/bytepeer.yml",
     "definitions/v11/c411.yml",
     "definitions/v11/cangbaoge.yml",
     "definitions/v11/capybarabr.yml",
@@ -305,7 +304,6 @@
     "definitions/v11/mma-torrents.yml",
     "definitions/v11/mnv.yml",
     "definitions/v11/mojblink.yml",
-    "definitions/v11/momentpt.yml",
     "definitions/v11/monikadesign-api.yml",
     "definitions/v11/mousebits.yml",
     "definitions/v11/musebootlegs.yml",
@@ -511,7 +509,6 @@
     "definitions/v11/torrentdownload.yml",
     "definitions/v11/torrentdownloads.yml",
     "definitions/v11/torrenteros-api.yml",
-    "definitions/v11/torrenthaven-api.yml",
     "definitions/v11/torrenthr-api.yml",
     "definitions/v11/torrenting.yml",
     "definitions/v11/torrentkitty.yml",
@@ -588,6 +585,7 @@
     "definitions/v11/zootoons.yml",
     "definitions/v11/zrpt.yml",
     "definitions/v11/ztracker.yml",
+    "definitions/v11/zxxclub.yml",
     "definitions/v12/blueroms.yml",
     "native/AlphaRatio.cs",
     "native/Anidex.cs",
@@ -1310,14 +1308,6 @@
       "language": "ru-RU",
       "movies": false,
       "tv": false
-    },
-    {
-      "path": "definitions/v11/bytepeer.yml",
-      "name": "BytePeer",
-      "privacy": "private",
-      "language": "en-US",
-      "movies": true,
-      "tv": true
     },
     {
       "path": "definitions/v11/c411.yml",
@@ -3072,14 +3062,6 @@
       "tv": true
     },
     {
-      "path": "definitions/v11/momentpt.yml",
-      "name": "MomentPT",
-      "privacy": "private",
-      "language": "zh-CN",
-      "movies": false,
-      "tv": false
-    },
-    {
       "path": "definitions/v11/monikadesign-api.yml",
       "name": "MonikaDesign (API)",
       "privacy": "private",
@@ -4720,14 +4702,6 @@
       "tv": true
     },
     {
-      "path": "definitions/v11/torrenthaven-api.yml",
-      "name": "TorrentHaven (API)",
-      "privacy": "private",
-      "language": "en-US",
-      "movies": true,
-      "tv": true
-    },
-    {
       "path": "definitions/v11/torrenthr-api.yml",
       "name": "TorrentHR (API)",
       "privacy": "private",
@@ -5332,6 +5306,14 @@
       "name": "Ztracker",
       "privacy": "semi-private",
       "language": "hu-HU",
+      "movies": true,
+      "tv": true
+    },
+    {
+      "path": "definitions/v11/zxxclub.yml",
+      "name": "ZXX CLUB",
+      "privacy": "private",
+      "language": "fr-FR",
       "movies": true,
       "tv": true
     },
@@ -6188,8 +6170,7 @@
       "description": "RuTracker.org is a RUSSIAN Semi-Private site with a thriving file-sharing community",
       "links": [
         "https://rutracker.org/",
-        "https://rutracker.net/",
-        "https://rutracker.nl/"
+        "https://rutracker.net/"
       ],
       "fields": [
         {
