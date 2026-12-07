@@ -1,6 +1,6 @@
 {
   "source": "Prowlarr/Indexers + Prowlarr/Prowlarr",
-  "sourceMetadataHash": "3fdb9b0a0453eb91",
+  "sourceMetadataHash": "a8d2c8e812e02947",
   "definitionPaths": [
     "definitions/v11/0dayfiles-api.yml",
     "definitions/v11/0daykiev.yml",
@@ -357,7 +357,6 @@
     "definitions/v11/peeratiko.yml",
     "definitions/v11/peergarden.yml",
     "definitions/v11/peersfm.yml",
-    "definitions/v11/periodical.yml",
     "definitions/v11/phoenixproject.yml",
     "definitions/v11/phoenixpt-api.yml",
     "definitions/v11/phoenixpt.yml",
@@ -390,6 +389,7 @@
     "definitions/v11/pthome.yml",
     "definitions/v11/ptitzmx.yml",
     "definitions/v11/ptlgs.yml",
+    "definitions/v11/ptsbao-api.yml",
     "definitions/v11/ptsbao.yml",
     "definitions/v11/ptskit-api.yml",
     "definitions/v11/ptskit.yml",
@@ -460,6 +460,7 @@
     "definitions/v11/spiritofrevolution.yml",
     "definitions/v11/sportscora.yml",
     "definitions/v11/sportscult.yml",
+    "definitions/v11/sportshd-api.yml",
     "definitions/v11/springsunday.yml",
     "definitions/v11/stellarwinds.yml",
     "definitions/v11/sukebeinyaasi.yml",
@@ -480,7 +481,6 @@
     "definitions/v11/theleachzone-api.yml",
     "definitions/v11/themixingbowl.yml",
     "definitions/v11/thenewfun.yml",
-    "definitions/v11/thenewheaven.yml",
     "definitions/v11/theoccult.yml",
     "definitions/v11/theoldschool-api.yml",
     "definitions/v11/thepiratebay.yml",
@@ -504,7 +504,6 @@
     "definitions/v11/torrentbyte.yml",
     "definitions/v11/torrentccf.yml",
     "definitions/v11/torrentclaw.yml",
-    "definitions/v11/torrentcore.yml",
     "definitions/v11/torrentdd.yml",
     "definitions/v11/torrentdownload.yml",
     "definitions/v11/torrentdownloads.yml",
@@ -3486,14 +3485,6 @@
       "tv": true
     },
     {
-      "path": "definitions/v11/periodical.yml",
-      "name": "Periodical",
-      "privacy": "private",
-      "language": "en-US",
-      "movies": false,
-      "tv": false
-    },
-    {
       "path": "definitions/v11/phoenixproject.yml",
       "name": "Phoenix Project",
       "privacy": "private",
@@ -3744,6 +3735,14 @@
     {
       "path": "definitions/v11/ptlgs.yml",
       "name": "PTLGS",
+      "privacy": "private",
+      "language": "zh-CN",
+      "movies": true,
+      "tv": true
+    },
+    {
+      "path": "definitions/v11/ptsbao-api.yml",
+      "name": "PTSBAO (API)",
       "privacy": "private",
       "language": "zh-CN",
       "movies": true,
@@ -4310,6 +4309,14 @@
       "tv": true
     },
     {
+      "path": "definitions/v11/sportshd-api.yml",
+      "name": "SportsHD (API)",
+      "privacy": "private",
+      "language": "en-US",
+      "movies": false,
+      "tv": true
+    },
+    {
       "path": "definitions/v11/springsunday.yml",
       "name": "SpringSunday",
       "privacy": "private",
@@ -4464,14 +4471,6 @@
     {
       "path": "definitions/v11/thenewfun.yml",
       "name": "The-New-Fun",
-      "privacy": "private",
-      "language": "de-DE",
-      "movies": true,
-      "tv": true
-    },
-    {
-      "path": "definitions/v11/thenewheaven.yml",
-      "name": "The New Heaven",
       "privacy": "private",
       "language": "de-DE",
       "movies": true,
@@ -4657,14 +4656,6 @@
       "path": "definitions/v11/torrentclaw.yml",
       "name": "TorrentClaw",
       "privacy": "private",
-      "language": "en-US",
-      "movies": true,
-      "tv": true
-    },
-    {
-      "path": "definitions/v11/torrentcore.yml",
-      "name": "Torrent[CORE]",
-      "privacy": "public",
       "language": "en-US",
       "movies": true,
       "tv": true
