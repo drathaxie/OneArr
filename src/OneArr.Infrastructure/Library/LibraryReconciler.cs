@@ -22,7 +22,13 @@ public sealed record PlannedMissing(string Path, string Key, MediaType MediaType
 public sealed record PlannedUnknown(string Path, string Key, MediaType MediaType, int MediaItemId, int MediaFileId, string Reason);
 
 /// <summary>A file that was not linked. A parsed title lets the operator search TMDb and add the missing entry.</summary>
-public sealed record ReviewItem(string Path, MediaType MediaType, string Reason, List<int> CandidateIds, string? SuggestedTitle = null, int? SuggestedYear = null);
+public sealed record ReviewItem(string Path, MediaType MediaType, string Reason, List<int> CandidateIds, string? SuggestedTitle = null, int? SuggestedYear = null, string? TmdbId = null);
+
+/// <summary>
+/// One unmatched file with the library root that contains it. Unlike the review list in a stored
+/// scan plan, the full set of these is never capped: bulk catalog creation groups all of them.
+/// </summary>
+public sealed record UnmatchedFile(string Path, MediaType MediaType, string Reason, string RootFolder, string? SuggestedTitle, int? SuggestedYear, string? TmdbId);
 
 /// <summary>The reviewed result of a scan. Storing it is the only write a preview makes, and it is never applied without revalidation.</summary>
 public sealed record ScanPlan(
@@ -84,13 +90,30 @@ public sealed class LibraryReconciler
         _reviewListLimit = reviewListLimit;
     }
 
+    /// <summary>
+    /// Every unmatched file from a fresh evaluation, uncapped. Read-only: nothing is stored, so a
+    /// large library cannot bloat a scan plan. Bulk catalog creation groups these by parsed title.
+    /// </summary>
+    public async Task<IReadOnlyList<UnmatchedFile>> UnmatchedFilesAsync(CancellationToken ct)
+    {
+        await _lock.WaitAsync(ct);
+        try
+        {
+            return (await EvaluateAsync(ct)).UnmatchedFiles;
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
     public async Task<ScanPlanResponse> PreviewAsync(CancellationToken ct)
     {
         await _lock.WaitAsync(ct);
         try
         {
             // The item-id list is needed only by apply, which evaluates again. Keep it out of the stored plan and the response.
-            var plan = (await EvaluateAsync(ct)) with { EvaluatedItemIds = [] };
+            var plan = (await EvaluateAsync(ct)).Plan with { EvaluatedItemIds = [] };
             await using var db = await _db.CreateDbContextAsync(ct);
             var row = new LibraryScanPlan { CreatedUtc = plan.CreatedUtc, PlanJson = JsonSerializer.Serialize(plan, Json) };
             db.LibraryScanPlans.Add(row);
@@ -119,7 +142,7 @@ public sealed class LibraryReconciler
 
             var reviewed = JsonSerializer.Deserialize<ScanPlan>(stored.PlanJson, Json)!;
             var excluded = (excludePaths ?? []).Select(p => LibraryPaths.Key(p, _fs.Windows)).ToHashSet();
-            var fresh = await EvaluateAsync(ct);
+            var fresh = (await EvaluateAsync(ct)).Plan;
             var freshLinks = fresh.Links.ToDictionary(l => l.Key);
             var freshMissing = fresh.Missing.ToDictionary(m => m.Key);
             var freshUnknown = fresh.Unknown.ToDictionary(u => u.Key);
@@ -370,7 +393,10 @@ public sealed class LibraryReconciler
             : "Library reconciled and every folder is reachable");
     }
 
-    private async Task<ScanPlan> EvaluateAsync(CancellationToken ct)
+    /// <summary>A scan plan plus every unmatched file. The plan's review list is capped; the file list is not.</summary>
+    private sealed record Evaluation(ScanPlan Plan, IReadOnlyList<UnmatchedFile> UnmatchedFiles);
+
+    private async Task<Evaluation> EvaluateAsync(CancellationToken ct)
     {
         var windows = _fs.Windows;
         var now = _time.GetUtcNow();
@@ -416,7 +442,7 @@ public sealed class LibraryReconciler
 
         var reports = new List<RootReport>();
         var accessible = new List<(string Path, string Key, List<string> Unreadable)>();
-        var discovered = new Dictionary<string, (CandidateFile File, MediaType Type)>();
+        var discovered = new Dictionary<string, (CandidateFile File, MediaType Type, string RootFolder)>();
         var filesUnderUnavailable = 0;
         foreach (var root in roots)
         {
@@ -450,7 +476,7 @@ public sealed class LibraryReconciler
                     ignoredCount++;
                     continue;
                 }
-                discovered.TryAdd(fileKey, (file, root.MediaType));
+                discovered.TryAdd(fileKey, (file, root.MediaType, root.Path));
             }
         }
 
@@ -459,10 +485,11 @@ public sealed class LibraryReconciler
         var links = new List<PlannedLink>();
         var ambiguous = new List<ReviewItem>();
         var unmatched = new List<ReviewItem>();
+        var unmatchedFiles = new List<UnmatchedFile>();
         var alreadyLinked = 0;
         var ambiguousCount = 0;
         var unmatchedCount = 0;
-        foreach (var (key, (file, type)) in discovered)
+        foreach (var (key, (file, type, rootFolder)) in discovered)
         {
             ct.ThrowIfCancellationRequested();
             var match = LibraryMatcher.Match(file, type, index);
@@ -491,7 +518,8 @@ public sealed class LibraryReconciler
                     break;
                 default:
                     unmatchedCount++;
-                    if (unmatched.Count < _reviewListLimit) unmatched.Add(new ReviewItem(file.FullPath, type, match.Reason, [], match.SuggestedTitle, match.SuggestedYear));
+                    unmatchedFiles.Add(new UnmatchedFile(file.FullPath, type, match.Reason, rootFolder, match.SuggestedTitle, match.SuggestedYear, match.TmdbId));
+                    if (unmatched.Count < _reviewListLimit) unmatched.Add(new ReviewItem(file.FullPath, type, match.Reason, [], match.SuggestedTitle, match.SuggestedYear, match.TmdbId));
                     break;
             }
         }
@@ -548,7 +576,7 @@ public sealed class LibraryReconciler
         }
 
         var itemIds = movieRows.Select(m => m.Id).Concat(seriesRows.Select(s => s.Id)).ToList();
-        return new ScanPlan(now, reports, links, missing, unknown, ambiguous, unmatched, alreadyLinked, filesUnderUnavailable,
+        var plan = new ScanPlan(now, reports, links, missing, unknown, ambiguous, unmatched, alreadyLinked, filesUnderUnavailable,
             Complete: roots.Count > 0 && reports.All(r => r.State == LibraryRootState.Accessible && r.Complete),
             EvaluatedItemIds: itemIds,
             RootKeys: roots.Select(r => LibraryPaths.Key(r.Path, windows)).ToList(),
@@ -557,6 +585,7 @@ public sealed class LibraryReconciler
             AmbiguousCount: ambiguousCount,
             UnmatchedCount: unmatchedCount,
             IgnoredCount: ignoredCount);
+        return new Evaluation(plan, unmatchedFiles);
     }
 
     private static async Task<Dictionary<int, MediaFile>> LoadRowsAsync(OneArrDbContext db, IEnumerable<int> ids, CancellationToken ct)

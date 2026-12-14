@@ -47,6 +47,8 @@ public static class ApiEndpoints
     public sealed record MonitoringSyncPreview(List<MonitoringChange> Changes, List<string> UnmatchedTitles, int SkippedNoTmdb, int ItemsChecked, List<string> EpisodesUnknownTitles);
     public sealed record MonitoringSyncBody(string Kind, string BaseUrl, string ApiKey, bool? Apply = null, MonitoringSyncPreview? Preview = null);
     public sealed record LibraryRootBody(string Type, string Path, string? Label);
+    public sealed record UnmatchedSelectionBody(string Type, string ProviderId, string RootFolder);
+    public sealed record UnmatchedApplyBody(List<UnmatchedSelectionBody>? Selections, bool Monitored = true);
     public sealed record PathMappingBody(string Type, string SourcePrefix, string TargetPrefix);
     public sealed record ApplyBody(List<string>? ExcludePaths, bool? AcknowledgeUnmatched);
     public sealed record BulkRootBody(string MediaType, string? FromRootFolder, string ToRootFolder, List<int>? Ids);
@@ -1089,6 +1091,23 @@ public static class ApiEndpoints
             {
                 return Results.Conflict(new { error = ex.Message });
             }
+        });
+
+        // Bulk catalog creation from unmatched files (fresh install, empty catalog). Preview groups
+        // every unmatched file by parsed title and searches TMDb; it writes nothing. Apply creates
+        // the chosen catalog entries only — no file is touched and nothing links until the operator
+        // runs a scan preview and apply afterwards.
+        api.MapPost("/library/unmatched/preview", async (UnmatchedCatalogService unmatched, CancellationToken ct) =>
+            Results.Ok(await unmatched.PreviewAsync(ct)));
+
+        api.MapPost("/library/unmatched/apply", async (UnmatchedApplyBody body, UnmatchedCatalogService unmatched, CancellationToken ct) =>
+        {
+            if (body.Selections is not { Count: > 0 })
+                throw new ArgumentException("Choose at least one title to create");
+            var selections = body.Selections
+                .Select(s => new UnmatchedSelection(ParseType(s.Type), s.ProviderId, s.RootFolder))
+                .ToList();
+            return Results.Ok(await unmatched.ApplyAsync(selections, body.Monitored, ct));
         });
 
         api.MapPost("/automation/wanted-search", async (WantedSearchService search, JobRunner runner, CancellationToken ct) =>

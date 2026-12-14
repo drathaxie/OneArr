@@ -73,6 +73,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<BlocklistService>();
         services.AddSingleton<NotificationService>();
         services.AddSingleton<ListImportService>();
+        services.AddSingleton<UnmatchedCatalogService>();
         services.AddHostedService<BackgroundScheduler>();
         return services;
     }

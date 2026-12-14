@@ -74,7 +74,10 @@ public sealed record FileMatch(
     string? Method = null,
     int? Resolution = null,
     string? SuggestedTitle = null,
-    int? SuggestedYear = null);
+    int? SuggestedYear = null,
+    // Set only when the path names a TMDb id that is not in the catalog: the entry can be
+    // created directly by id, with no title search that might pick a different title.
+    string? TmdbId = null);
 
 /// <summary>
 /// Identifies a file from its path alone. Rules, strongest first: the catalog's known legacy folder, a TMDb id in the path,
@@ -120,7 +123,9 @@ public static partial class LibraryMatcher
             var byId = index.MovieByTmdb.GetValueOrDefault(tmdb) ?? [];
             if (byId.Count == 1) return Linked(file, MediaType.Movie, byId[0].Id, [], "tmdb-id", resolution);
             if (byId.Count > 1) return Ambiguous(file, MediaType.Movie, $"TMDb id {tmdb} matches several movies", byId.Select(m => m.Id).ToList());
-            return Unmatched(file, MediaType.Movie, $"TMDb id {tmdb} is not in the catalog");
+            var named = ParseTitle(folders.Length > 0 && ParseTitle(folders[^1]).Year is not null ? folders[^1] : fileName);
+            return Unmatched(file, MediaType.Movie, $"TMDb id {tmdb} is not in the catalog",
+                string.IsNullOrWhiteSpace(named.Title) ? null : named.Title, named.Year, tmdb);
         }
 
         var source = folders.Length > 0 && ParseTitle(folders[^1]).Year is not null ? folders[^1] : fileName;
@@ -150,7 +155,12 @@ public static partial class LibraryMatcher
             {
                 candidates = index.SeriesByTmdb.GetValueOrDefault(tmdb) ?? [];
                 method = "tmdb-id";
-                if (candidates.Count == 0) return Unmatched(file, MediaType.Series, $"TMDb id {tmdb} is not in the catalog");
+                if (candidates.Count == 0)
+                {
+                    var named = ParseTitle(folders.Length > 0 ? folders[0] : TitleBeforeEpisode(fileName));
+                    return Unmatched(file, MediaType.Series, $"TMDb id {tmdb} is not in the catalog",
+                        string.IsNullOrWhiteSpace(named.Title) ? null : named.Title, named.Year, tmdb);
+                }
             }
             else
             {
@@ -269,8 +279,8 @@ public static partial class LibraryMatcher
     private static FileMatch Ambiguous(CandidateFile file, MediaType type, string reason, IReadOnlyList<int> candidates) =>
         new(file, MatchOutcome.Ambiguous, reason, type, CandidateIds: candidates);
 
-    private static FileMatch Unmatched(CandidateFile file, MediaType type, string reason, string? suggestedTitle = null, int? suggestedYear = null) =>
-        new(file, MatchOutcome.Unmatched, reason, type, SuggestedTitle: suggestedTitle, SuggestedYear: suggestedYear);
+    private static FileMatch Unmatched(CandidateFile file, MediaType type, string reason, string? suggestedTitle = null, int? suggestedYear = null, string? tmdbId = null) =>
+        new(file, MatchOutcome.Unmatched, reason, type, SuggestedTitle: suggestedTitle, SuggestedYear: suggestedYear, TmdbId: tmdbId);
 
     public sealed record ParsedTitle(string Title, int? Year);
 
