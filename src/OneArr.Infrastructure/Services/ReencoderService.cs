@@ -1032,13 +1032,13 @@ public sealed class ReencoderService
         stem = Regex.Replace(stem, @"(?i)REMUX[.\s_-]", "");
         var codecPattern = @"(?i)\b(x264|h\.?264|avc|x265|h\.?265|hevc|av1|xvid|divx)\b";
         if (Regex.IsMatch(stem, codecPattern))
-            stem = Regex.Replace(stem, codecPattern, codecToken, 1);
+            stem = new Regex(codecPattern).Replace(stem, codecToken, 1);
         else
             stem = stem + "." + codecToken;
         if (outputHeight is int height)
         {
             var resClass = height >= 1600 ? 2160 : height >= 900 ? 1080 : height >= 600 ? 720 : 480;
-            stem = Regex.Replace(stem, @"(?i)\b(2160|1440|1080|720|480)p\b", resClass + "p", 1);
+            stem = new Regex(@"(?i)\b(2160|1440|1080|720|480)p\b").Replace(stem, resClass + "p", 1);
         }
         stem = Regex.Replace(stem, @"[._-]{2,}", m => m.Value.Contains('.') ? "." : "-");
         return stem.Trim('.', ' ', '-', '_') + ".mkv";

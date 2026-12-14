@@ -662,16 +662,16 @@ public class ReencoderTests
         int jobId;
         await using (var db = await world.Db.CreateDbContextAsync())
         {
-            var job = new ReencodeJob
+            var inserted = new ReencodeJob
             {
                 MediaFileId = file.Id, Status = ReencodeJobStatus.Queued,
                 SourcePath = file.Path, SourceSizeBytes = file.SizeBytes,
                 TargetCodec = "hevc", Quality = 20, Encoder = "libx265",
                 CreatedUtc = world.Time.Now,
             };
-            db.ReencodeJobs.Add(job);
+            db.ReencodeJobs.Add(inserted);
             await db.SaveChangesAsync();
-            jobId = job.Id;
+            jobId = inserted.Id;
         }
         await world.Service.PumpAsync(CancellationToken.None);
         var job = await world.WaitForJobAsync(jobId, ReencodeJobStatus.Failed);
@@ -754,16 +754,16 @@ public class ReencoderTests
         int jobId;
         await using (var db = await world.Db.CreateDbContextAsync())
         {
-            var job = new ReencodeJob
+            var inserted = new ReencodeJob
             {
                 MediaFileId = file.Id, Status = ReencodeJobStatus.Running,
                 SourcePath = file.Path, SourceSizeBytes = file.SizeBytes,
                 TargetCodec = "hevc", Quality = 20, Encoder = "libx265",
                 TempPath = temp, ProgressPercent = 42, CreatedUtc = world.Time.Now,
             };
-            db.ReencodeJobs.Add(job);
+            db.ReencodeJobs.Add(inserted);
             await db.SaveChangesAsync();
-            jobId = job.Id;
+            jobId = inserted.Id;
         }
 
         var recovered = await world.Service.RecoverOnStartupAsync();

@@ -368,9 +368,11 @@ public sealed class MediaProbeService
         var query = db.MediaFiles.AsNoTracking()
             .Where(f => f.Status == MediaFileStatus.Present && f.ProbeError != null);
         var count = await query.CountAsync(ct);
-        var failures = await query.OrderByDescending(f => f.ProbedAtUtc).Take(limit)
+        // Sorted in memory: SQLite cannot ORDER BY DateTimeOffset.
+        var failures = (await query
             .Select(f => new ProbeFailure(f.Id, f.Path, f.ProbeError!, f.ProbedAtUtc))
-            .ToListAsync(ct);
+            .ToListAsync(ct))
+            .OrderByDescending(f => f.ProbedAtUtc).Take(limit).ToList();
         return (count, failures);
     }
 

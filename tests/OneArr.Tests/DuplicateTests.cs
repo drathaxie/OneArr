@@ -347,11 +347,11 @@ public class DuplicateTests
         await world.UseRecycleBinAsync();
         var movie = await world.AddMovieAsync();
         var a = await world.AddFileAsync("library/Dune.2021.1080p.BluRay.mkv", 5000, movie.Id,
-            f => { f.Resolution = 1080; f.Source = "bluray"; }, fill: (byte)'a');
+            tweak: f => { f.Resolution = 1080; f.Source = "bluray"; }, fill: (byte)'a');
         var b = await world.AddFileAsync("library/Dune (2021) [1080p].mkv", 5000, movie.Id,
-            f => { f.Resolution = 1080; f.Source = "bluray"; }, fill: (byte)'a');
+            tweak: f => { f.Resolution = 1080; f.Source = "bluray"; }, fill: (byte)'a');
         var c = await world.AddFileAsync("library/Dune.2021.1080p.WEB-DL.mkv", 5000, movie.Id,
-            f => { f.Resolution = 1080; f.Source = "webdl"; }, fill: (byte)'b');
+            tweak: f => { f.Resolution = 1080; f.Source = "webdl"; }, fill: (byte)'b');
 
         var preview = await world.Service.GetPreviewAsync();
         var set = Assert.Single(preview.Sets);
@@ -431,9 +431,9 @@ public class DuplicateTests
         await world.UseRecycleBinAsync();
         var movie = await world.AddMovieAsync();
         await world.AddFileAsync("library/Dune.2021.2160p.BluRay.mkv", 4000, movie.Id,
-            f => { f.Resolution = 2160; f.Source = "bluray"; });
+            tweak: f => { f.Resolution = 2160; f.Source = "bluray"; });
         var worse = await world.AddFileAsync("library/Dune.2021.1080p.WEB-DL.mkv", 1500, movie.Id,
-            f => { f.Resolution = 1080; f.Source = "webdl"; });
+            tweak: f => { f.Resolution = 1080; f.Source = "webdl"; });
         var sidecar = Path.Combine(world.Library, "Dune.2021.1080p.WEB-DL.en.srt");
         await File.WriteAllTextAsync(sidecar, "subs");
 
@@ -472,9 +472,9 @@ public class DuplicateTests
         await world.UseRecycleBinAsync();
         var movie = await world.AddMovieAsync();
         await world.AddFileAsync("library/Dune.2021.2160p.mkv", 4000, movie.Id,
-            f => { f.Resolution = 2160; f.Source = "bluray"; });
+            tweak: f => { f.Resolution = 2160; f.Source = "bluray"; });
         var worse = await world.AddFileAsync("library/Dune.2021.1080p.mkv", 1500, movie.Id,
-            f => { f.Resolution = 1080; f.Source = "webdl"; });
+            tweak: f => { f.Resolution = 1080; f.Source = "webdl"; });
         var preview = await world.Service.GetPreviewAsync();
         var dto = preview.Sets.Single().Files.Single(f => f.MediaFileId == worse.Id);
 
@@ -499,9 +499,9 @@ public class DuplicateTests
         await world.UseRecycleBinAsync();
         var movie = await world.AddMovieAsync();
         var a = await world.AddFileAsync("library/Dune.2021.2160p.mkv", 4000, movie.Id,
-            f => { f.Resolution = 2160; f.Source = "bluray"; });
+            tweak: f => { f.Resolution = 2160; f.Source = "bluray"; });
         var b = await world.AddFileAsync("library/Dune.2021.1080p.mkv", 1500, movie.Id,
-            f => { f.Resolution = 1080; f.Source = "webdl"; });
+            tweak: f => { f.Resolution = 1080; f.Source = "webdl"; });
 
         // Both copies in one batch: the first moves, the second is then the last copy.
         var result = await world.Service.ApplyAsync(
@@ -523,9 +523,9 @@ public class DuplicateTests
         using var world = new World();
         var movie = await world.AddMovieAsync();
         await world.AddFileAsync("library/Dune.2021.2160p.mkv", 4000, movie.Id,
-            f => { f.Resolution = 2160; f.Source = "bluray"; });
+            tweak: f => { f.Resolution = 2160; f.Source = "bluray"; });
         var worse = await world.AddFileAsync("library/Dune.2021.1080p.mkv", 1500, movie.Id,
-            f => { f.Resolution = 1080; f.Source = "webdl"; });
+            tweak: f => { f.Resolution = 1080; f.Source = "webdl"; });
 
         var preview = await world.Service.GetPreviewAsync();
         Assert.NotNull(preview.Quarantine.Problem);
@@ -549,9 +549,9 @@ public class DuplicateTests
         await world.AddClientAsync();
         var movie = await world.AddMovieAsync();
         await world.AddFileAsync("library/Dune.2021.2160p.mkv", 4000, movie.Id,
-            f => { f.Resolution = 2160; f.Source = "bluray"; });
+            tweak: f => { f.Resolution = 2160; f.Source = "bluray"; });
         var seeding = await world.AddFileAsync("torrents/Dune.2021.1080p/Dune.2021.1080p.mkv", 1500, movie.Id,
-            f => { f.Resolution = 1080; f.Source = "webdl"; });
+            tweak: f => { f.Resolution = 1080; f.Source = "webdl"; });
         world.Client.Handler = (_, _) =>
         [
             new DownloadClientItem("aa01", "Dune.2021.1080p", "uploading", 1,
@@ -577,9 +577,9 @@ public class DuplicateTests
         await world.AddClientAsync();
         var movie = await world.AddMovieAsync();
         await world.AddFileAsync("library/Dune.2021.2160p.mkv", 4000, movie.Id,
-            f => { f.Resolution = 2160; f.Source = "bluray"; });
+            tweak: f => { f.Resolution = 2160; f.Source = "bluray"; });
         var paused = await world.AddFileAsync("torrents/Dune.2021.1080p.mkv", 1500, movie.Id,
-            f => { f.Resolution = 1080; f.Source = "webdl"; });
+            tweak: f => { f.Resolution = 1080; f.Source = "webdl"; });
         world.Client.Handler = (_, _) =>
             [new DownloadClientItem("aa02", "Dune", "pausedUP", 1, paused.Path, "onearr-movies", 1500)];
 
@@ -599,11 +599,11 @@ public class DuplicateTests
         world.Client.Handler = (_, _) => throw new InvalidOperationException("connection refused");
         var movie = await world.AddMovieAsync();
         await world.AddFileAsync("library/Dune.2021.2160p.mkv", 4000, movie.Id,
-            f => { f.Resolution = 2160; f.Source = "bluray"; });
+            tweak: f => { f.Resolution = 2160; f.Source = "bluray"; });
         var underTorrents = await world.AddFileAsync("torrents/Dune.2021.1080p.mkv", 1500, movie.Id,
-            f => { f.Resolution = 1080; f.Source = "webdl"; });
+            tweak: f => { f.Resolution = 1080; f.Source = "webdl"; });
         var inLibrary = await world.AddFileAsync("library/Dune.2021.720p.mkv", 700, movie.Id,
-            f => { f.Resolution = 720; f.Source = "webdl"; });
+            tweak: f => { f.Resolution = 720; f.Source = "webdl"; });
 
         var preview = await world.Service.GetPreviewAsync();
         Assert.Equal(["qbit"], preview.Seeding.UnreachableClients);
@@ -628,9 +628,9 @@ public class DuplicateTests
         await world.UseRecycleBinAsync();
         var movie = await world.AddMovieAsync();
         await world.AddFileAsync("library/Dune.2021.2160p.mkv", 4000, movie.Id,
-            f => { f.Resolution = 2160; f.Source = "bluray"; });
+            tweak: f => { f.Resolution = 2160; f.Source = "bluray"; });
         var worse = await world.AddFileAsync("library/Dune.2021.1080p.mkv", 1500, movie.Id,
-            f => { f.Resolution = 1080; f.Source = "webdl"; });
+            tweak: f => { f.Resolution = 1080; f.Source = "webdl"; });
         var result = await world.Service.ApplyAsync(
             [new RemovalRequest(worse.Id, worse.Path, worse.SizeBytes)]);
         Assert.True(result.Results.Single().Moved);
@@ -691,7 +691,6 @@ public class DuplicateTests
             Assert.Equal(QuarantineState.Purged, record.State);
             Assert.NotNull(record.ResolvedAtUtc);
         }
-        _ = worse;
 
         // Retention 0 disables the purge entirely.
         var (world2, _, entry2) = await QuarantinedAsync();
