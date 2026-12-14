@@ -196,6 +196,10 @@ function PlanView({ plan, unchecked, onToggle, busy, onApply, acknowledge, onAck
         {(p.ignoredCount ?? 0) > 0 && <> · {p.ignoredCount} extras or ignored (skipped)</>}
         {p.filesUnderUnavailableRoots > 0 && <> · {p.filesUnderUnavailableRoots} under unavailable folders (left unchanged)</>}
       </p>
+      {/* Bulk import first: on a fresh install everything is unmatched, and burying this under
+          hundreds of listed files left the acknowledgement at the bottom as the only visible
+          action — which links nothing. */}
+      {unmatchedCount > 0 && <BulkCatalogPanel onRescan={onRescan} />}
       {p.warnings.map((w, i) => <p key={i} className="muted">{w}</p>)}
       {p.roots.map((r) => r.state !== "Accessible" && <p key={r.id} className="error">{r.path}: {r.message}</p>)}
       {p.roots.map((r) => r.state === "Accessible" && !r.complete && (
@@ -242,7 +246,6 @@ function PlanView({ plan, unchecked, onToggle, busy, onApply, acknowledge, onAck
       {unmatchedCount > 0 && (
         <>
           <h2>Unmatched (not linked)</h2>
-          <BulkCatalogPanel onRescan={onRescan} />
           <ul>{p.unmatched.slice(0, PAGE_LIMIT).map((u) => (
             <li key={u.path} className="row spread">
               <span><span className="muted">{u.path}</span> — {u.reason}</span>
@@ -287,10 +290,11 @@ type BulkApplyResult = {
 };
 
 /**
- * Builds catalog entries from every unmatched file, grouped by parsed title. A candidate is
- * preselected only when the backend found a single exact title-and-year match; everything else
- * starts on Skip for the operator to choose. Creating entries touches no files and links
- * nothing — a fresh scan preview and apply afterwards does the linking.
+ * Builds catalog entries from every unmatched file, grouped by parsed title. Preselection is a
+ * suggestion the operator reviews: exact matches, the popular exact-title show when the folder
+ * has no year, and clear fuzzy matches arrive chosen; everything else starts on Skip. Creating
+ * entries touches no files and links nothing by itself — the scan preview refreshes right after,
+ * and applying that preview does the linking.
  */
 function BulkCatalogPanel({ onRescan }: { onRescan: () => void }) {
   const [preview, setPreview] = useState<BulkPreview | null>(null);
@@ -319,15 +323,18 @@ function BulkCatalogPanel({ onRescan }: { onRescan: () => void }) {
 
   async function apply() {
     if (!preview || selected === 0) return;
-    if (!confirm(`Create ${selected} catalog entr${selected === 1 ? "y" : "ies"}${monitored ? ", monitored" : ", unmonitored"}? No files will be moved, renamed, copied or deleted, and nothing links until you run a scan preview and apply afterwards.`)) return;
+    if (!confirm(`Create ${selected} catalog entr${selected === 1 ? "y" : "ies"}${monitored ? ", monitored" : ", unmonitored"}? No files will be moved, renamed, copied or deleted. A scan preview runs right after so you can apply the linking.`)) return;
     setBusy(true);
     setError(null);
     try {
       const selections = preview.groups
         .map((g, i) => ({ g, providerId: choices[i] }))
         .filter((s) => s.providerId)
-        .map((s) => ({ type: s.g.mediaType.toLowerCase(), providerId: s.providerId, rootFolder: s.g.rootFolder }));
+        // samplePath lets the backend stamp the group's title folder on the entry, so the
+        // rescan links its files even when the folder spelling differs from the catalog title.
+        .map((s) => ({ type: s.g.mediaType.toLowerCase(), providerId: s.providerId, rootFolder: s.g.rootFolder, samplePath: s.g.samplePath }));
       setResult(await api<BulkApplyResult>("POST", "/api/library/unmatched/apply", { selections, monitored }));
+      onRescan();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -352,7 +359,7 @@ function BulkCatalogPanel({ onRescan }: { onRescan: () => void }) {
     <div style={{ marginBottom: ".75rem" }}>
       <p>
         <strong>{preview.groups.length}</strong> title(s) from {preview.unmatchedFileCount} unmatched file(s).
-        Exact title-and-year matches are preselected; anything ambiguous is set to Skip for you to choose.
+        Likely matches are preselected for you to review; anything unclear is set to Skip. Nothing is created until you confirm below.
       </p>
       {preview.unidentifiableCount > 0 && (
         <div>
@@ -401,8 +408,8 @@ function BulkCatalogPanel({ onRescan }: { onRescan: () => void }) {
           {result.failures.length > 0 && (
             <ul>{result.failures.map((f, i) => <li key={i} className="muted">{f.mediaType} TMDb {f.providerId}: {f.reason}</li>)}</ul>
           )}
-          <p className="muted">Catalog entries only — no files were touched and nothing is linked yet. Run a fresh scan preview, then apply it to link the files.</p>
-          <button className="primary" disabled={busy} onClick={onRescan}>Run scan preview to link files</button>
+          <p className="muted">Catalog entries only — no files were touched. The scan preview below has been refreshed; apply it to link the files.</p>
+          <button className="primary" disabled={busy} onClick={onRescan}>Run scan preview again</button>
         </div>
       )}
     </div>

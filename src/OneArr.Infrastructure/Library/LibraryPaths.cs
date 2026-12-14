@@ -51,6 +51,8 @@ public static class LibraryPaths
     /// <summary>
     /// Maps a path Sonarr/Radarr stored onto this machine using the longest matching prefix.
     /// Returns null when no mapping covers it, so a Linux path is never used as a Windows path.
+    /// On a non-Windows host an absolute Unix path needs no mapping and maps to itself (a mapping
+    /// that does cover it still wins), so folders stamped by bulk import match on Linux too.
     /// </summary>
     public static string? MapLegacy(string legacyPath, IEnumerable<PathMapping> mappings, bool windows)
     {
@@ -65,7 +67,7 @@ public static class LibraryPaths
             if (source != prefix && !source.StartsWith(prefix + "/", StringComparison.Ordinal)) continue;
             if (best is null || prefix.Length > best.SourcePrefix.Trim().TrimEnd('/').Length) best = m;
         }
-        if (best is null) return null;
+        if (best is null) return !windows && source.StartsWith('/') ? source : null;
 
         var rest = source[best.SourcePrefix.Trim().TrimEnd('/').Length..];
         var mapped = best.TargetPrefix.Trim().TrimEnd('\\', '/') + rest;

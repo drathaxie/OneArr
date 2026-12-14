@@ -205,6 +205,87 @@ public class LibraryMatcherTests
     }
 
     [Fact]
+    public void Alternate_titles_link_movies_and_series()
+    {
+        var movie = new CatalogMovie(1,
+            "Birds of Prey (and the Fantabulous Emancipation of One Harley Quinn)", 2020, null, null,
+            ["Birds of Prey"]);
+        var m = Movie("Birds of Prey (2020)/Birds.of.Prey.2020.2160p.mkv", movie);
+        Assert.Equal(MatchOutcome.Linked, m.Outcome);
+        Assert.Equal("title-year", m.Method);
+
+        var show = new CatalogSeries(2, "WWE Raw", 1993, null, null,
+            [new CatalogEpisode(201, 33, 45)], ["WWE Monday Night Raw"]);
+        var e = Episode("WWE Monday Night Raw/WWE Monday Night Raw S33E45.mkv", show);
+        Assert.Equal(MatchOutcome.Linked, e.Outcome);
+        Assert.Equal(2, e.MediaItemId);
+    }
+
+    [Fact]
+    public void Unique_title_prefix_links_short_folder_against_full_catalog_title()
+    {
+        var movie = new CatalogMovie(1,
+            "Birds of Prey (and the Fantabulous Emancipation of One Harley Quinn)", 2020, null, null);
+        // The parenthesised subtitle is stripped while parsing, leaving the short title.
+        var m = Movie(
+            "Birds of Prey (and the Fantabulous Emancipation of One Harley Quinn) (2020)/Birds.of.Prey.2020.2160p.BluRay.mkv",
+            movie);
+        Assert.Equal(MatchOutcome.Linked, m.Outcome);
+        Assert.Equal("title-prefix", m.Method);
+
+        var show = Show(2, "Star Wars: Skeleton Crew", 2024, null, null, (1, 1));
+        var e = Episode("Star Wars Skeleton/Season 01/Star.Wars.Skeleton.S01E01.mkv", show);
+        Assert.Equal(MatchOutcome.Linked, e.Outcome);
+        Assert.Equal("title-prefix", e.Method);
+    }
+
+    [Fact]
+    public void Prefix_matching_several_entries_is_ambiguous_and_wrong_year_never_links()
+    {
+        var a = new CatalogMovie(1, "Birds of Prey: One", 2020, null, null);
+        var b = new CatalogMovie(2, "Birds of Prey: Two", 2020, null, null);
+        var m = Movie("Birds of Prey (2020)/Birds.of.Prey.2020.mkv", a, b);
+        Assert.Equal(MatchOutcome.Ambiguous, m.Outcome);
+        Assert.Equal([1, 2], m.CandidateIds);
+
+        var wrongYear = Movie("Birds of Prey (2019)/Birds.of.Prey.2019.mkv", a);
+        Assert.Equal(MatchOutcome.Unmatched, wrongYear.Outcome);
+    }
+
+    [Fact]
+    public void Series_year_comes_from_the_file_name_when_the_folder_has_none()
+    {
+        var show = Show(1, "The Paper", 2025, null, null, (1, 1));
+        var other = Show(2, "The Paper", 2008, null, null, (1, 1));
+        var m = Episode("The Paper/The.Paper.2025.S01E01.1080p.mkv", show, other);
+        Assert.Equal(MatchOutcome.Linked, m.Outcome);
+        Assert.Equal(1, m.MediaItemId);
+        Assert.Equal("title-year", m.Method);
+
+        // The suggested year is surfaced for bulk grouping when nothing is in the catalog yet.
+        var unmatched = Episode("The Paper/The.Paper.2025.S01E01.1080p.mkv");
+        Assert.Equal("The Paper", unmatched.SuggestedTitle);
+        Assert.Equal(2025, unmatched.SuggestedYear);
+    }
+
+    [Theory]
+    [InlineData("X-Men The Animated Series S01-S05", "X-Men The Animated Series")]
+    [InlineData("Show S01 - S05", "Show")]
+    [InlineData("Show Seasons 1-5", "Show")]
+    [InlineData("Show Complete Series", "Show")]
+    [InlineData("Show Season 1", "Show")]
+    public void Season_pack_folder_suffixes_are_not_part_of_the_series_title(string folder, string title)
+    {
+        var show = Show(1, title, null, null, null, (1, 1));
+        var m = Episode($"{folder}/Season 01/{title}.S01E01.mkv", show);
+        Assert.Equal(MatchOutcome.Linked, m.Outcome);
+        Assert.Equal(1, m.MediaItemId);
+
+        var unmatched = Episode($"{folder}/Season 01/{title}.S01E01.mkv");
+        Assert.Equal(title, unmatched.SuggestedTitle);
+    }
+
+    [Fact]
     public void Titles_compare_without_accents_case_or_punctuation()
     {
         Assert.Equal(LibraryMatcher.NormalizeTitle("Amélie: Édition"), LibraryMatcher.NormalizeTitle("amelie  edition"));
@@ -281,6 +362,20 @@ public class LibraryPathRulesTests
     {
         Assert.Null(LibraryPaths.MapLegacy("/data/media/movies/Dune", [], windows: true));
         Assert.Equal("D:\\Old\\Movies\\Dune", LibraryPaths.MapLegacy("D:\\Old\\Movies\\Dune", [], windows: true));
+    }
+
+    [Fact]
+    public void On_linux_an_absolute_unix_legacy_path_maps_to_itself()
+    {
+        // Bulk-import folder stamps must match on Linux without any path mapping configured.
+        Assert.Equal("/media/tv/Show", LibraryPaths.MapLegacy("/media/tv/Show", [], windows: false));
+        // A mapping that covers the path still wins over the identity mapping.
+        var mappings = new List<PathMapping>
+        {
+            new() { MediaType = MediaType.Series, SourcePrefix = "/data/media", TargetPrefix = "/mnt/media" },
+        };
+        Assert.Equal("/mnt/media/tv/Show", LibraryPaths.MapLegacy("/data/media/tv/Show", mappings, windows: false));
+        Assert.Equal("/media/tv/Show", LibraryPaths.MapLegacy("/media/tv/Show", mappings, windows: false));
     }
 }
 
@@ -646,15 +741,15 @@ public class LibraryReconciliationTests
     }
 
     [Fact]
-    public async Task Legacy_paths_are_matched_through_the_path_mapping_and_unmapped_ones_are_reported()
+    public async Task Legacy_paths_are_matched_through_the_path_mapping_and_unix_paths_map_to_themselves()
     {
         var world = await WorldAsync((MediaType.Movie, MovieRoot));
         var mapped = await world.AddMovieAsync("Dune", 2021);
-        var unmapped = await world.AddMovieAsync("Arrival", 2016);
+        var elsewhere = await world.AddMovieAsync("Arrival", 2016);
         await using (var db = world.Db.CreateDbContext())
         {
             (await db.MediaItems.FindAsync(mapped))!.LegacyPath = "/data/media/movies/Dune (2021)";
-            (await db.MediaItems.FindAsync(unmapped))!.LegacyPath = "/elsewhere/Arrival (2016)";
+            (await db.MediaItems.FindAsync(elsewhere))!.LegacyPath = "/elsewhere/Arrival (2016)";
             db.PathMappings.Add(new PathMapping { MediaType = MediaType.Movie, SourcePrefix = "/data/media/movies", TargetPrefix = MovieRoot });
             await db.SaveChangesAsync();
         }
@@ -665,7 +760,9 @@ public class LibraryReconciliationTests
 
         var link = Assert.Single(preview.Plan.Links);
         Assert.Equal("legacy-path", link.Method);
-        Assert.Contains(preview.Plan.Warnings, w => w.Contains("no path mapping", StringComparison.Ordinal));
+        // On Linux an absolute Unix legacy path needs no mapping (bulk-import stamps rely on
+        // this), so there is no unmapped-path warning; the elsewhere folder simply matches no file.
+        Assert.DoesNotContain(preview.Plan.Warnings, w => w.Contains("no path mapping", StringComparison.Ordinal));
     }
 
     [Fact]

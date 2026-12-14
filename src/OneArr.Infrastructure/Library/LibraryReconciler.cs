@@ -441,10 +441,11 @@ public sealed class LibraryReconciler
 
         // Long synchronous stretches below do not await, so check for cancellation before and after them.
         ct.ThrowIfCancellationRequested();
-        var movies = movieRows.Select(m => new CatalogMovie(m.Id, m.Title, m.Year, m.Provider == "tmdb" ? m.ProviderId : null, LegacyKey(m.LegacyPath))).ToList();
+        var movies = movieRows.Select(m => new CatalogMovie(m.Id, m.Title, m.Year, m.Provider == "tmdb" ? m.ProviderId : null, LegacyKey(m.LegacyPath), m.AlternateTitleList())).ToList();
         var series = seriesRows.Select(s => new CatalogSeries(
             s.Id, s.Title, s.Year, s.Provider == "tmdb" ? s.ProviderId : null, LegacyKey(s.LegacyPath),
-            s.Episodes.Select(e => new CatalogEpisode(e.Id, e.SeasonNumber, e.EpisodeNumber)).ToList())).ToList();
+            s.Episodes.Select(e => new CatalogEpisode(e.Id, e.SeasonNumber, e.EpisodeNumber)).ToList(),
+            s.AlternateTitleList())).ToList();
         var index = new CatalogIndex(movies, series, windows);
         ct.ThrowIfCancellationRequested();
         var typeById = movieRows.ToDictionary(m => m.Id, _ => MediaType.Movie);

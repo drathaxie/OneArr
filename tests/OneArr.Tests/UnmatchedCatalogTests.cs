@@ -8,8 +8,9 @@ using Xunit;
 namespace OneArr.Tests;
 
 /// <summary>
-/// Bulk catalog creation from unmatched files: grouping and preselection never guess, a TMDb id
-/// in the path is created by id, and apply creates catalog entries only — files are never touched
+/// Bulk catalog creation from unmatched files: grouping is exact, preselection is a reviewed
+/// suggestion (exact, popular exact-title series, clear fuzzy), a TMDb id in the path is created
+/// by id, and apply creates catalog entries plus a title-folder stamp — files are never touched
 /// and nothing links until a scan preview and apply afterwards.
 /// </summary>
 public class UnmatchedCatalogTests
@@ -110,18 +111,63 @@ public class UnmatchedCatalogTests
     }
 
     [Fact]
-    public void Multiple_exact_matches_never_preselect()
+    public void Multiple_exact_matches_preselect_only_the_popular_series_without_a_year()
     {
         var candidates = new[] { Candidate("1", "Dune", 2021), Candidate("2", "Dune", 2021) };
         Assert.Null(UnmatchedCatalogService.Preselect(MediaType.Movie, "Dune", 2021, candidates));
-        var series = new[] { Candidate("1", "Show", 2011), Candidate("2", "Show", 2020) };
-        Assert.Null(UnmatchedCatalogService.Preselect(MediaType.Series, "Show", null, series));
+        // Show folders rarely carry a year; TMDb order is popularity order, and the operator
+        // reviews the suggestion before anything is created.
+        var series = new[] { Candidate("1", "The Witcher", 2019), Candidate("2", "The Witcher", 2001) };
+        Assert.Equal("1", UnmatchedCatalogService.Preselect(MediaType.Series, "The Witcher", null, series));
+        // With a parsed year, two exact matches that both fit the year stay unselected.
+        var dated = new[] { Candidate("1", "Show", 2011), Candidate("2", "Show", 2011) };
+        Assert.Null(UnmatchedCatalogService.Preselect(MediaType.Series, "Show", 2011, dated));
+    }
+
+    [Fact]
+    public void Folder_typo_preselects_the_clear_fuzzy_match()
+    {
+        var candidates = new[]
+        {
+            Candidate("1", "Star Wars: Skeleton Crew", 2024),
+            Candidate("2", "Star Wars: The Clone Wars", 2008),
+        };
+        Assert.Equal("1", UnmatchedCatalogService.Preselect(MediaType.Series, "Star Wars Skelton Crew", null, candidates));
+        // The ampersand spelling of the same show is a small edit distance away.
+        Assert.Equal("3", UnmatchedCatalogService.Preselect(MediaType.Series, "The Suite Life of Zack and Cody", 2005,
+            [Candidate("3", "The Suite Life of Zack & Cody", 2005), Candidate("4", "The Suite Life on Deck", 2008)]));
+    }
+
+    [Fact]
+    public void Short_folder_title_preselects_the_full_catalog_title_when_the_year_agrees()
+    {
+        var candidates = new[]
+        {
+            Candidate("1", "Birds of Prey (and the Fantabulous Emancipation of One Harley Quinn)", 2020),
+            Candidate("2", "Birds of Prey: The Emancipation of Harley Quinn", 2019),
+        };
+        Assert.Equal("1", UnmatchedCatalogService.Preselect(MediaType.Movie, "Birds of Prey", 2020, candidates));
+        // Wrong year: no preselection, however close the title.
+        Assert.Null(UnmatchedCatalogService.Preselect(MediaType.Movie, "Birds of Prey", 1999, candidates));
+    }
+
+    [Fact]
+    public void Two_close_fuzzy_candidates_stay_unselected()
+    {
+        var candidates = new[]
+        {
+            Candidate("1", "Star Wars: Skeleton Crew", 2024),
+            Candidate("2", "Star Wars: Skeleton Crews", 2024),
+        };
+        Assert.Null(UnmatchedCatalogService.Preselect(MediaType.Series, "Star Wars Skelton Crew", null, candidates));
     }
 
     [Fact]
     public void Movie_without_a_year_never_preselects_but_a_single_exact_series_does()
     {
         Assert.Null(UnmatchedCatalogService.Preselect(MediaType.Movie, "Dune", null, [Candidate("438631", "Dune", 2021)]));
+        Assert.Null(UnmatchedCatalogService.Preselect(MediaType.Movie, "Birds of Prey", null,
+            [Candidate("1", "Birds of Prey (and the Fantabulous Emancipation of One Harley Quinn)", 2020)]));
         Assert.Equal("1", UnmatchedCatalogService.Preselect(MediaType.Series, "Show", null,
             [Candidate("1", "Show", 2011), Candidate("2", "Show Returns", 2020)]));
     }
@@ -292,6 +338,74 @@ public class UnmatchedCatalogTests
         Assert.Equal(0, second.Added);
         Assert.Equal(1, second.Existing);
         Assert.Equal(["Dune"], second.ExistingTitles);
+    }
+
+    [Fact]
+    public async Task Apply_stamps_the_title_folder_so_the_rescan_links_despite_the_folder_spelling()
+    {
+        using var world = await WorldAsync();
+        var fs = OnlineFs();
+        // Folder spelling differs from the catalog title; title matching alone would not link.
+        fs.Put(MovieRoot, "Dune Part One (2021)/Dune.2160p.mkv");
+        fs.Put(TvRoot, "Skelton Crew/Season 01/Skelton.Crew.S01E01.mkv");
+        var service = Service(world, fs, new BulkMeta());
+
+        var result = await service.ApplyAsync(
+        [
+            new UnmatchedSelection(MediaType.Movie, "438631", MovieRoot, "/media/movies/Dune Part One (2021)/Dune.2160p.mkv"),
+            new UnmatchedSelection(MediaType.Series, "95396", TvRoot, "/media/tv/Skelton Crew/Season 01/Skelton.Crew.S01E01.mkv"),
+        ], monitored: true, default);
+
+        Assert.Equal(2, result.Added);
+        await using var db = world.Db.CreateDbContext();
+        var dune = await db.MediaItems.SingleAsync(m => m.ProviderId == "438631");
+        Assert.Equal("/media/movies/Dune Part One (2021)", dune.LegacyPath);
+        Assert.Equal("bulk-import", dune.LegacySource);
+        var show = await db.MediaItems.SingleAsync(m => m.ProviderId == "95396");
+        Assert.Equal("/media/tv/Skelton Crew", show.LegacyPath);
+
+        var preview = await new LibraryReconciler(world.Db, fs, world.Time).PreviewAsync(default);
+        Assert.Equal(2, preview.Plan.Links.Count);
+        Assert.All(preview.Plan.Links, l => Assert.Equal("legacy-path", l.Method));
+    }
+
+    [Fact]
+    public async Task Reapplying_stamps_an_entry_created_before_stamping_existed()
+    {
+        using var world = await WorldAsync();
+        var service = Service(world, OnlineFs(), new BulkMeta());
+        await service.ApplyAsync([new UnmatchedSelection(MediaType.Movie, "438631", MovieRoot)], monitored: false, default);
+
+        var second = await service.ApplyAsync(
+            [new UnmatchedSelection(MediaType.Movie, "438631", MovieRoot, "/media/movies/Dune (2021)/Dune.mkv")],
+            monitored: false, default);
+
+        Assert.Equal(1, second.Existing);
+        await using var db = world.Db.CreateDbContext();
+        var dune = await db.MediaItems.SingleAsync(m => m.ProviderId == "438631");
+        Assert.Equal("/media/movies/Dune (2021)", dune.LegacyPath);
+        Assert.Equal("bulk-import", dune.LegacySource);
+    }
+
+    [Fact]
+    public async Task Root_level_and_outside_root_samples_stamp_nothing()
+    {
+        using var world = await WorldAsync();
+        var service = Service(world, OnlineFs(), new BulkMeta());
+
+        await service.ApplyAsync(
+        [
+            // File directly in the root: stamping the root would claim every file under it.
+            new UnmatchedSelection(MediaType.Movie, "438631", MovieRoot, "/media/movies/Dune.2021.mkv"),
+            new UnmatchedSelection(MediaType.Series, "95396", TvRoot, "/media/tv/Show.S01E01.mkv"),
+        ], monitored: false, default);
+        // A sample outside the selection root is ignored, not trusted.
+        await service.ApplyAsync(
+            [new UnmatchedSelection(MediaType.Movie, "329865", MovieRoot, "/elsewhere/Arrival (2016)/Arrival.mkv")],
+            monitored: false, default);
+
+        await using var db = world.Db.CreateDbContext();
+        Assert.All(await db.MediaItems.ToListAsync(), m => Assert.Null(m.LegacyPath));
     }
 
     [Fact]

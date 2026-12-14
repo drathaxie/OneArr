@@ -8,11 +8,13 @@ namespace OneArr.Infrastructure.Library;
 
 public sealed record CandidateFile(string FullPath, string RelativePath, long SizeBytes);
 
-public sealed record CatalogMovie(int Id, string Title, int? Year, string? TmdbId, string? LegacyKey);
+public sealed record CatalogMovie(int Id, string Title, int? Year, string? TmdbId, string? LegacyKey,
+    IReadOnlyList<string>? AlternateTitles = null);
 
 public sealed record CatalogEpisode(int Id, int SeasonNumber, int EpisodeNumber);
 
-public sealed record CatalogSeries(int Id, string Title, int? Year, string? TmdbId, string? LegacyKey, IReadOnlyList<CatalogEpisode> Episodes);
+public sealed record CatalogSeries(int Id, string Title, int? Year, string? TmdbId, string? LegacyKey, IReadOnlyList<CatalogEpisode> Episodes,
+    IReadOnlyList<string>? AlternateTitles = null);
 
 /// <summary>Lookup tables built once per scan, so matching a file never walks the whole catalog.</summary>
 public sealed class CatalogIndex
@@ -24,13 +26,23 @@ public sealed class CatalogIndex
         {
             if (m.LegacyKey is not null) Add(MovieLegacy, m.LegacyKey, m);
             if (m.TmdbId is not null) Add(MovieByTmdb, m.TmdbId, m);
-            if (m.Year is int y) Add(MovieByTitleYear, LibraryMatcher.TitleYearKey(m.Title, y), m);
+            // Alternate titles index like the main title: folders often carry the short or
+            // regional name while the catalog holds TMDb's full title.
+            foreach (var title in TitlesOf(m.Title, m.AlternateTitles))
+            {
+                if (m.Year is int y) Add(MovieByTitleYear, LibraryMatcher.TitleYearKey(title, y), m);
+                Add(MovieByFirstToken, FirstToken(title), (title, m));
+            }
         }
         foreach (var s in series)
         {
             if (s.LegacyKey is not null) Add(SeriesLegacy, s.LegacyKey, s);
             if (s.TmdbId is not null) Add(SeriesByTmdb, s.TmdbId, s);
-            Add(SeriesByTitle, LibraryMatcher.NormalizeTitle(s.Title), s);
+            foreach (var title in TitlesOf(s.Title, s.AlternateTitles))
+            {
+                Add(SeriesByTitle, title, s);
+                Add(SeriesByFirstToken, FirstToken(title), (title, s));
+            }
         }
     }
 
@@ -41,6 +53,23 @@ public sealed class CatalogIndex
     public Dictionary<string, List<CatalogSeries>> SeriesByTmdb { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, List<CatalogMovie>> MovieByTitleYear { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, List<CatalogSeries>> SeriesByTitle { get; } = new(StringComparer.Ordinal);
+    // Normalized titles bucketed by first token for the prefix-containment fallback: a
+    // word-boundary prefix always shares its first token, so this stays a small lookup.
+    public Dictionary<string, List<(string Title, CatalogMovie Movie)>> MovieByFirstToken { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, List<(string Title, CatalogSeries Series)>> SeriesByFirstToken { get; } = new(StringComparer.Ordinal);
+
+    private static IEnumerable<string> TitlesOf(string title, IReadOnlyList<string>? alternates)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var t in (alternates ?? []).Prepend(title))
+        {
+            var normalized = LibraryMatcher.NormalizeTitle(t);
+            if (normalized.Length > 0 && seen.Add(normalized)) yield return normalized;
+        }
+    }
+
+    private static string FirstToken(string normalizedTitle) =>
+        normalizedTitle.Split(' ', 2)[0];
 
     /// <summary>The key itself and every ancestor folder key. A legacy folder matches any file inside it.</summary>
     public IEnumerable<string> AncestorsOf(string key)
@@ -135,6 +164,16 @@ public static partial class LibraryMatcher
         var candidates = index.MovieByTitleYear.GetValueOrDefault(TitleYearKey(parsed.Title, year)) ?? [];
         if (candidates.Count == 1) return Linked(file, MediaType.Movie, candidates[0].Id, [], "title-year", resolution);
         if (candidates.Count > 1) return Ambiguous(file, MediaType.Movie, $"'{parsed.Title} ({year})' matches several movies", candidates.Select(m => m.Id).ToList());
+
+        // Short folder title vs the catalog's full title ("Birds of Prey" in the folder, the
+        // long TMDb title in the catalog) or the reverse. Same year, word-boundary prefix, and
+        // only when exactly one movie fits — otherwise it stays unmatched, never guessed.
+        var wanted = NormalizeTitle(parsed.Title);
+        var prefix = (index.MovieByFirstToken.GetValueOrDefault(FirstTokenOf(wanted)) ?? [])
+            .Where(t => t.Movie.Year == year && IsWordPrefix(wanted, t.Title))
+            .Select(t => t.Movie).DistinctBy(m => m.Id).ToList();
+        if (prefix.Count == 1) return Linked(file, MediaType.Movie, prefix[0].Id, [], "title-prefix", resolution);
+        if (prefix.Count > 1) return Ambiguous(file, MediaType.Movie, $"'{parsed.Title} ({year})' is a prefix of several catalog movies", prefix.Select(m => m.Id).ToList());
         return Unmatched(file, MediaType.Movie, $"No catalog movie titled '{parsed.Title} ({year})'", parsed.Title, year);
     }
 
@@ -157,7 +196,7 @@ public static partial class LibraryMatcher
                 method = "tmdb-id";
                 if (candidates.Count == 0)
                 {
-                    var named = ParseTitle(folders.Length > 0 ? folders[0] : TitleBeforeEpisode(fileName));
+                    var named = ParseSeriesTitle(folders.Length > 0 ? folders[0] : TitleBeforeEpisode(fileName), fileName);
                     return Unmatched(file, MediaType.Series, $"TMDb id {tmdb} is not in the catalog",
                         string.IsNullOrWhiteSpace(named.Title) ? null : named.Title, named.Year, tmdb);
                 }
@@ -165,11 +204,21 @@ public static partial class LibraryMatcher
             else
             {
                 var source = folders.Length > 0 ? folders[0] : TitleBeforeEpisode(fileName);
-                var parsed = ParseTitle(source);
+                var parsed = ParseSeriesTitle(source, fileName);
                 if (string.IsNullOrWhiteSpace(parsed.Title)) return Unmatched(file, MediaType.Series, "No series title found in the path");
-                var sameTitle = index.SeriesByTitle.GetValueOrDefault(NormalizeTitle(parsed.Title)) ?? [];
-                candidates = sameTitle.Where(s => parsed.Year is null || s.Year == parsed.Year).ToList();
+                var wanted = NormalizeTitle(parsed.Title);
+                var sameTitle = index.SeriesByTitle.GetValueOrDefault(wanted) ?? [];
+                candidates = sameTitle.Where(s => parsed.Year is null || s.Year == parsed.Year).DistinctBy(s => s.Id).ToList();
                 method = parsed.Year is null ? "title-only" : "title-year";
+                if (candidates.Count == 0)
+                {
+                    // Short folder title vs the catalog's full title (or the reverse), same
+                    // word-boundary prefix rule as movies; parsed year still has to agree.
+                    candidates = (index.SeriesByFirstToken.GetValueOrDefault(FirstTokenOf(wanted)) ?? [])
+                        .Where(t => (parsed.Year is null || t.Series.Year == parsed.Year) && IsWordPrefix(wanted, t.Title))
+                        .Select(t => t.Series).DistinctBy(s => s.Id).ToList();
+                    method = "title-prefix";
+                }
                 if (candidates.Count == 0) return Unmatched(file, MediaType.Series, $"No catalog series titled '{parsed.Title}'", parsed.Title, parsed.Year);
             }
         }
@@ -266,6 +315,42 @@ public static partial class LibraryMatcher
         return fileName[..at];
     }
 
+    private static string FirstTokenOf(string normalizedTitle) =>
+        normalizedTitle.Length == 0 ? "" : normalizedTitle.Split(' ', 2)[0];
+
+    /// <summary>True when one normalized title is a word-boundary prefix of the other (never equal: exact is handled first).</summary>
+    internal static bool IsWordPrefix(string a, string b)
+    {
+        if (a.Length == 0 || b.Length == 0 || a == b) return false;
+        var (shorter, longer) = a.Length < b.Length ? (a, b) : (b, a);
+        return longer.StartsWith(shorter + " ", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Series title and year from the show folder (or the file name before the episode tag).
+    /// Season-pack folder suffixes ("S01-S05", "Seasons 1-5", "Complete Series") are not part of
+    /// the title. When the folder carries no year, a year in the file name before the episode
+    /// tag counts ("The.Paper.2025.S01E01" under a plain "The Paper" folder).
+    /// </summary>
+    internal static ParsedTitle ParseSeriesTitle(string source, string fileName)
+    {
+        var parsed = ParseTitle(source);
+        var title = StripPackSuffix(parsed.Title);
+        var year = parsed.Year ?? ParseTitle(TitleBeforeEpisode(fileName)).Year;
+        return new ParsedTitle(title, year);
+    }
+
+    private static string StripPackSuffix(string title)
+    {
+        var t = title.Trim();
+        while (true)
+        {
+            var stripped = PackSuffix().Replace(t, "").Trim().TrimEnd('-', '–', ':').Trim();
+            if (stripped.Length == 0 || stripped == t) return t;
+            t = stripped;
+        }
+    }
+
     private static string Clean(string text)
     {
         var t = BracketGroups().Replace(text, " ");
@@ -310,4 +395,10 @@ public static partial class LibraryMatcher
 
     [GeneratedRegex(@"\[[^\]]*\]|\{[^}]*\}|\([^)]*\)")]
     private static partial Regex BracketGroups();
+
+    // Trailing season-pack markers on a show folder: "S01-S05", "S01 - S05", "Seasons 1-5",
+    // "Season 1", "Complete Series/Pack/Collection". Anchored to the end so a title that merely
+    // contains these words keeps them.
+    [GeneratedRegex(@"(?i)[\s._-]*(\bS\d{1,2}\s*-\s*S?\d{1,2}\b|\bS\d{1,2}\b|\bSeasons?\s+\d{1,2}(\s*-\s*\d{1,2})?\b|\bComplete(\s+(Series|Pack|Collection))?\b)\s*$")]
+    private static partial Regex PackSuffix();
 }

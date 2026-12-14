@@ -3,11 +3,13 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { LibraryPanel } from "./library";
 import { setToken } from "./api";
 
-// Bulk catalog creation from unmatched files: the plan list is capped but the counts are true,
-// exact matches arrive preselected, ambiguous groups start on Skip, and apply sends only the
-// operator's choices. Nothing links until a fresh scan preview and apply afterwards.
+// Bulk catalog creation from unmatched files: the panel sits at the top of the plan (not buried
+// under the unmatched list), the plan list is capped but the counts are true, preselected groups
+// arrive chosen, ambiguous groups start on Skip, and apply sends the operator's choices with each
+// group's sample path for the folder stamp, then refreshes the scan preview automatically.
 
 const applyBodies: unknown[] = [];
+let previewScans = 0;
 
 function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const path = String(input);
@@ -75,11 +77,13 @@ function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Respon
   const body = routes[`${method} ${path}`];
   if (body === undefined) return Promise.resolve(new Response(JSON.stringify({ error: `unexpected ${method} ${path}` }), { status: 404, headers: { "Content-Type": "application/json" } }));
   if (path === "/api/library/unmatched/apply") applyBodies.push(JSON.parse(String(init?.body)));
+  if (path === "/api/library/preview") previewScans++;
   return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
 }
 
 beforeEach(() => {
   applyBodies.length = 0;
+  previewScans = 0;
   localStorage.clear();
   setToken("test-session-token");
   vi.stubGlobal("fetch", fakeFetch);
@@ -101,7 +105,12 @@ describe("bulk catalog creation from unmatched files", () => {
     expect((await screen.findAllByText(/5 unmatched/)).length).toBeGreaterThanOrEqual(2);
     expect(screen.getByLabelText(/I have reviewed the 5 unmatched file/)).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Build catalog from unmatched files" }));
+    // The bulk panel is at the top of the plan, before the unmatched file list.
+    const buildButton = screen.getByRole("button", { name: "Build catalog from unmatched files" });
+    const unmatchedHeading = screen.getByRole("heading", { name: "Unmatched (not linked)" });
+    expect(buildButton.compareDocumentPosition(unmatchedHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(buildButton);
     await screen.findByText(/title\(s\) from 5 unmatched file\(s\)/);
     expect(screen.getByText(/1 file\(s\) cannot be identified/)).toBeTruthy();
 
@@ -118,11 +127,13 @@ describe("bulk catalog creation from unmatched files", () => {
     await screen.findByText(/Added 1, already in the catalog 1, failed 0/);
     expect(applyBodies).toEqual([{
       selections: [
-        { type: "movie", providerId: "438631", rootFolder: "D:\\Media\\Movies" },
-        { type: "series", providerId: "95396", rootFolder: "D:\\Media\\TV" },
+        { type: "movie", providerId: "438631", rootFolder: "D:\\Media\\Movies", samplePath: "D:\\Media\\Movies\\Dune (2021)\\Dune.mkv" },
+        { type: "series", providerId: "95396", rootFolder: "D:\\Media\\TV", samplePath: "D:\\Media\\TV\\Show\\Season 01\\Show - S01E01.mkv" },
       ],
       monitored: true,
     }]);
-    expect(screen.getByRole("button", { name: "Run scan preview to link files" })).toBeTruthy();
+    // The scan preview refreshed on its own after creating entries: initial preview + rescan.
+    expect(previewScans).toBe(2);
+    expect(screen.getByRole("button", { name: "Run scan preview again" })).toBeTruthy();
   });
 });
