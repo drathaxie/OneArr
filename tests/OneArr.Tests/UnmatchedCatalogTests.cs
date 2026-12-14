@@ -183,6 +183,9 @@ public class UnmatchedCatalogTests
             {
                 "Dune" => [Candidate("841", "Dune", 1984), Candidate("438631", "Dune", 2021)],
                 "Show" => [Candidate("95396", "Show", 2011)],
+                // Searching the typo'd folder title finds no Skeleton Crew; the file name does.
+                "Star Wars Skelton Crew" => [Candidate("2", "Star Wars: The Clone Wars", 2008)],
+                "Star Wars Skeleton Crew" => [Candidate("1", "Star Wars: Skeleton Crew", 2024)],
                 _ => [Candidate("100", query, 2000)],
             };
             return Task.FromResult(results);
@@ -267,6 +270,24 @@ public class UnmatchedCatalogTests
         Assert.Empty(boom.Candidates);
         Assert.Null(boom.PreselectedProviderId);
         Assert.Equal("95396", preview.Groups.Single(g => g.MediaType == MediaType.Series).PreselectedProviderId);
+    }
+
+    [Fact]
+    public async Task Preview_searches_the_sample_file_name_when_the_folder_title_finds_no_match()
+    {
+        using var world = await WorldAsync();
+        var fs = OnlineFs();
+        fs.Put(TvRoot, "Star Wars Skelton Crew/Star.Wars.Skeleton.Crew.S01E01.This.Could.Be.A.Real.Adventure.1080p.mkv");
+        var meta = new BulkMeta();
+        var service = Service(world, fs, meta);
+
+        var preview = await service.PreviewAsync(default);
+
+        var group = Assert.Single(preview.Groups);
+        Assert.Equal("Star Wars Skelton Crew", group.Title);
+        Assert.Equal("1", group.PreselectedProviderId);
+        Assert.Contains(group.Candidates, c => c.ProviderId == "1");
+        Assert.Equal(2, meta.Searches);
     }
 
     [Fact]

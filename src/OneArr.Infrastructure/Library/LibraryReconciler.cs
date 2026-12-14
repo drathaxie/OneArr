@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using OneArr.Domain;
+using OneArr.Infrastructure.Files;
 using OneArr.Infrastructure.Media;
 using OneArr.Infrastructure.Persistence;
 
@@ -482,9 +483,11 @@ public sealed class LibraryReconciler
             foreach (var file in scan.Files)
             {
                 var fileKey = LibraryPaths.Key(file.FullPath, windows);
-                // Extras (Plex-style folders and suffixes) and files you chose to ignore are never matched or linked, so they
-                // cannot be mistaken for an episode or movie and do not come back as unmatched on every scan.
-                if (LibraryExtras.IsExtra(file.RelativePath) || ignores.Any(i => fileKey == i || LibraryPaths.IsWithin(fileKey, i, windows)))
+                // Extras (Plex-style folders and suffixes), sample files, and files you chose to ignore are never matched
+                // or linked, so they cannot be mistaken for an episode or movie, do not come back as unmatched on every
+                // scan, and never block the unmatched acknowledgement or bulk catalog creation.
+                if (LibraryExtras.IsExtra(file.RelativePath) || SampleFiles.IsSample(file.RelativePath)
+                    || ignores.Any(i => fileKey == i || LibraryPaths.IsWithin(fileKey, i, windows)))
                 {
                     ignoredKeys.Add(fileKey);
                     ignoredCount++;

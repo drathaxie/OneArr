@@ -227,12 +227,22 @@ public static partial class LibraryMatcher
 
         var show = candidates[0];
         var ids = new List<int>();
+        var missing = new List<string>();
         foreach (var (season, number) in episodes)
         {
             var ep = show.Episodes.FirstOrDefault(e => e.SeasonNumber == season && e.EpisodeNumber == number);
-            if (ep is null) return Unmatched(file, MediaType.Series, $"S{season:D2}E{number:D2} is not in the catalog for '{show.Title}'");
-            ids.Add(ep.Id);
+            if (ep is null) missing.Add($"S{season:D2}E{number:D2}");
+            else ids.Add(ep.Id);
         }
+        if (ids.Count == 0)
+            return Unmatched(file, MediaType.Series, $"{missing[0]} is not in the catalog for '{show.Title}'");
+        // Double-episode finales are often one episode in TMDb but two numbers in the file
+        // name (S04E27-E28 where only E27 exists). Link the episodes that exist rather than
+        // stranding the whole file; the method and reason say it was partial. Episodes are
+        // never invented for the missing numbers.
+        if (missing.Count > 0)
+            return Linked(file, MediaType.Series, show.Id, ids, method + "-partial", resolution,
+                $"Matched by {method}; {string.Join(", ", missing)} is not in the catalog for '{show.Title}', linked to the episode(s) that exist");
         return Linked(file, MediaType.Series, show.Id, ids, method, resolution);
     }
 
@@ -358,8 +368,16 @@ public static partial class LibraryMatcher
         return string.Join(' ', t.Split(' ', StringSplitOptions.RemoveEmptyEntries));
     }
 
-    private static FileMatch Linked(CandidateFile file, MediaType type, int itemId, IReadOnlyList<int> episodeIds, string method, int? resolution) =>
-        new(file, MatchOutcome.Linked, "Matched by " + method, type, itemId, episodeIds, null, method, resolution);
+    private static FileMatch Linked(CandidateFile file, MediaType type, int itemId, IReadOnlyList<int> episodeIds, string method, int? resolution, string? reason = null) =>
+        new(file, MatchOutcome.Linked, reason ?? "Matched by " + method, type, itemId, episodeIds, null, method, resolution);
+
+    /// <summary>
+    /// Title and year from a file name alone: series from the part before the episode tag
+    /// (pack suffixes stripped, filename year kept), movies from the whole name. Used when
+    /// the folder title is wrong (a typo) but the file name carries the real title.
+    /// </summary>
+    internal static ParsedTitle TitleFromFileName(MediaType type, string fileName) =>
+        type == MediaType.Series ? ParseSeriesTitle(TitleBeforeEpisode(fileName), fileName) : ParseTitle(fileName);
 
     private static FileMatch Ambiguous(CandidateFile file, MediaType type, string reason, IReadOnlyList<int> candidates) =>
         new(file, MatchOutcome.Ambiguous, reason, type, CandidateIds: candidates);

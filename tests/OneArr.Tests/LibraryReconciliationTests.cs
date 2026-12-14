@@ -138,12 +138,29 @@ public class LibraryMatcherTests
     }
 
     [Fact]
-    public void A_file_with_one_episode_missing_from_the_catalog_links_nothing()
+    public void A_multi_episode_file_links_the_episodes_that_exist_when_the_tail_is_not_in_the_catalog()
+    {
+        // Double-episode finales TMDb counts as one: S04E27-E28 where only E27 exists.
+        var show = Show(1, "Show", 2011, null, null, (4, 27));
+        var m = Episode("Show - S04E27-E28 - Finale.mkv", show);
+        Assert.Equal(MatchOutcome.Linked, m.Outcome);
+        Assert.Equal([100], m.EpisodeIds);
+        Assert.EndsWith("-partial", m.Method);
+        Assert.Contains("S04E28", m.Reason);
+    }
+
+    [Fact]
+    public void A_multi_episode_file_with_no_episode_in_the_catalog_stays_unmatched()
     {
         var show = Show(1, "Show", 2011, null, null, (1, 1));
-        var m = Episode("Show.S01E01E02.mkv", show);
+        var m = Episode("Show.S02E01E02.mkv", show);
         Assert.Equal(MatchOutcome.Unmatched, m.Outcome);
+        Assert.Contains("S02E01", m.Reason);
         Assert.Empty(m.EpisodeIds ?? []);
+
+        // Numbering mismatches are never invented: a single unknown episode stays unmatched.
+        var single = Episode("Show.S06E25.mkv", Show(1, "Show", 2011, null, null, (6, 24)));
+        Assert.Equal(MatchOutcome.Unmatched, single.Outcome);
     }
 
     [Fact]
@@ -496,6 +513,24 @@ public class LibraryReconciliationTests
         Assert.Empty(db.MediaFiles);
         Assert.False((await db.MediaItems.FindAsync(movie))!.HasFile);
         Assert.Single(db.LibraryScanPlans);
+    }
+
+    [Fact]
+    public async Task Sample_files_count_as_extras_not_unmatched()
+    {
+        var world = await WorldAsync((MediaType.Movie, MovieRoot));
+        await world.AddMovieAsync("Dune", 2021);
+        var fs = OnlineFs(MovieRoot);
+        fs.Put(MovieRoot, "Dune (2021)/Dune (2021).mkv");
+        fs.Put(MovieRoot, "Dune (2021)/Sample/dune.2021-sample.mkv");
+        fs.Put(MovieRoot, "Other (2020)/other-sample.mkv");
+
+        var preview = await Reconciler(world, fs).PreviewAsync(default);
+
+        Assert.Single(preview.Plan.Links);
+        Assert.Equal(0, preview.Plan.UnmatchedCount);
+        Assert.Empty(preview.Plan.Unmatched);
+        Assert.Equal(2, preview.Plan.IgnoredCount);
     }
 
     [Fact]

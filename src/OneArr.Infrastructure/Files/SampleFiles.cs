@@ -10,11 +10,13 @@ public static partial class SampleFiles
 {
     public static bool IsSample(string path)
     {
-        var name = Path.GetFileNameWithoutExtension(path);
+        // Separator-agnostic: relative paths may carry Windows separators on any OS.
+        var parts = path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return false;
+        var name = Path.GetFileNameWithoutExtension(parts[^1]);
         if (SampleToken().IsMatch(name)) return true;
-        var folder = Path.GetDirectoryName(path);
-        return folder is not null && folder.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-            .Any(part => part.Equals("sample", StringComparison.OrdinalIgnoreCase) || part.Equals("samples", StringComparison.OrdinalIgnoreCase));
+        return parts[..^1].Any(part =>
+            part.Equals("sample", StringComparison.OrdinalIgnoreCase) || part.Equals("samples", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>"sample" set off by a separator or the ends of the name, so a title such as "The Sample Show" is not a sample.</summary>

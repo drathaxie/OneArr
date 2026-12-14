@@ -252,10 +252,43 @@ public sealed class UnmatchedCatalogService
         try
         {
             var found = await _metadata.SearchAsync(group.MediaType, group.Title!, ct);
-            var candidates = found.Take(MaxCandidates).ToList();
+            var candidates = found.ToList();
+            var preselected = Preselect(group.MediaType, group.Title, group.Year, candidates);
+            if (preselected is null)
+            {
+                // The folder title can be wrong while the file name is right ("Star Wars
+                // Skelton Crew" folder, "Star.Wars.Skeleton.Crew.S01E01" file): searching the
+                // typo may return nothing useful in the top results. Search the sample file
+                // name's title too and merge. A failed alternate search keeps the first
+                // results — it never fails the group.
+                var sampleName = group.SamplePath.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "";
+                var alternate = LibraryMatcher.TitleFromFileName(group.MediaType, sampleName);
+                if (!string.IsNullOrWhiteSpace(alternate.Title)
+                    && LibraryMatcher.NormalizeTitle(alternate.Title) != LibraryMatcher.NormalizeTitle(group.Title!))
+                {
+                    try
+                    {
+                        var altFound = await _metadata.SearchAsync(group.MediaType, alternate.Title, ct);
+                        candidates = candidates.Concat(altFound).DistinctBy(c => c.ProviderId).ToList();
+                        preselected = Preselect(group.MediaType, group.Title, group.Year, candidates)
+                            ?? Preselect(group.MediaType, alternate.Title, alternate.Year ?? group.Year, candidates);
+                    }
+                    catch (Exception ex) when (IsLookupFailure(ex, ct))
+                    {
+                        // Keep the first search's candidates and no preselection.
+                    }
+                }
+            }
+            var shown = candidates.Take(MaxCandidates).ToList();
+            // The cap still applies to what is shown, but never hides the preselected pick.
+            if (preselected is not null && shown.All(c => c.ProviderId != preselected))
+            {
+                var pick = candidates.First(c => c.ProviderId == preselected);
+                if (shown.Count == MaxCandidates) shown[^1] = pick;
+                else shown.Add(pick);
+            }
             return new UnmatchedGroupPreview(group.MediaType, group.Title, group.Year,
-                group.RootFolder, group.FileCount, group.SamplePath, null, candidates,
-                Preselect(group.MediaType, group.Title, group.Year, candidates), null);
+                group.RootFolder, group.FileCount, group.SamplePath, null, shown, preselected, null);
         }
         catch (Exception ex) when (IsLookupFailure(ex, ct))
         {
