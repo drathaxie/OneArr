@@ -89,6 +89,8 @@ public sealed class ReleaseRanker : IReleaseRanker
         if (target.AlreadyHasFile && target.CurrentResolution is int current)
         {
             var candRes = resolution ?? 0;
+            // SourceRank rates remux equal to a BluRay encode (see its doc): a same-resolution remux is never
+            // an upgrade over an on-disk encode or legacy "bluray" row, and vice versa.
             var candRank = ReleaseParser.SourceRank(parsed.Source);
             var haveRank = ReleaseParser.SourceRank(target.CurrentSource);
             // A PROPER/REPACK of exactly the quality already on disk fixes a broken release, even at the cutoff.
@@ -115,13 +117,20 @@ public sealed class ReleaseRanker : IReleaseRanker
         return new ReleaseDecision(candidate, parsed, reasons.Count == 0, score, reasons);
     }
 
-    /// <summary>Ranking used to order accepted releases: resolution dominates, then source, then seeders, then size stability.</summary>
+    /// <summary>
+    /// Ranking used to order accepted releases: resolution dominates, then source, then size sanity, then seeders.
+    /// A remux scores just below a BluRay encode (28 vs 30): it is the same disc, so it must never outrank an
+    /// encode at the same resolution merely for being a remux, and the size term below then separates them by
+    /// a wide margin in practice. This is candidate preference only; upgrade comparisons use
+    /// ReleaseParser.SourceRank, where remux and encode rank equal so neither re-grabs over the other.
+    /// </summary>
     public static int Score(ParsedRelease parsed, ReleaseCandidate candidate)
     {
         var resolution = (parsed.Resolution ?? 0) / 10;
         var source = parsed.Source switch
         {
             ReleaseParser.SourceBluRay => 30,
+            ReleaseParser.SourceRemux => 28,
             ReleaseParser.SourceWebDl => 25,
             ReleaseParser.SourceWebRip => 20,
             ReleaseParser.SourceHdtv => 10,
@@ -130,7 +139,48 @@ public sealed class ReleaseRanker : IReleaseRanker
         var seeders = Math.Min(candidate.Seeders, 100) / 10;
         var pack = parsed.IsSeasonPack ? 2 : 0;
         var revision = (parsed.Revision - 1) * 5;
-        return resolution + source + seeders + pack + revision;
+        return resolution + source + SizeScore(parsed, candidate) + seeders + pack + revision;
+    }
+
+    /// <summary>
+    /// Size sanity, per movie or per episode. Each resolution has a preferred band: at least an eighth of the
+    /// soft cap (below that a file is likely starved or mislabelled, so it earns no bonus, but is not punished
+    /// either — efficient encodes exist and profile MinSizeMb is the hard floor) and at most the soft cap
+    /// (1080p: 12 GB, 2160p: 25 GB, matching the seeded profiles' MaxSizeMb; 720p: 6 GB, 480p: 3 GB).
+    /// In band: +10. Over the cap the penalty grows with the overshoot: -5 up to 1.5x, -10 to 2x, -15 to 3x,
+    /// -20 beyond. The cap on the penalty is deliberate: at the same resolution a 40 GB remux (-20, source 28)
+    /// loses decisively to a 6 GB encode (+10, source 30) even with maximum seeders, but the whole size swing
+    /// (+10 to -20) cannot outweigh the 720p-to-1080p step (+36) or 1080p-to-2160p (+108), so resolution
+    /// still dominates across resolutions. This is a preference, not a limit: a profile MaxSizeMb remains a hard reject, and
+    /// with no maximum set an oversize release can still win when it is the only option.
+    /// Multi-episode releases are judged per episode. A season pack's episode count is not known here, so packs
+    /// score neutral (0) rather than being punished for holding a whole season — the same exemption the
+    /// profile size limits already make.
+    /// </summary>
+    public static int SizeScore(ParsedRelease parsed, ReleaseCandidate candidate)
+    {
+        if (candidate.Size <= 0 || parsed.IsSeasonPack) return 0;
+        var softCapMb = parsed.Resolution switch
+        {
+            2160 => 25_600,
+            1080 => 12_288,
+            720 => 6_144,
+            480 => 3_072,
+            _ => 0,
+        };
+        if (softCapMb == 0) return 0;
+        var units = Math.Max(1, Math.Max(parsed.Episodes.Count, parsed.AbsoluteEpisodes?.Count ?? 0));
+        var perUnitMb = candidate.Size / (1024.0 * 1024) / units;
+        var ratio = perUnitMb / softCapMb;
+        return ratio switch
+        {
+            <= 0.125 => 0,
+            <= 1.0 => 10,
+            <= 1.5 => -5,
+            <= 2.0 => -10,
+            <= 3.0 => -15,
+            _ => -20,
+        };
     }
 
     /// <summary>Whole-word, case-insensitive: "x265" matches "Show.S01E01.x265-GRP" but "HDR" does not match "HDRip".</summary>

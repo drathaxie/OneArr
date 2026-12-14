@@ -277,6 +277,39 @@ public class SettingsApiTests
     }
 
     [Fact]
+    public async Task SeededProfilesCapSizeAndRemuxIsAnAllowedSource()
+    {
+        using var factory = new ApiFactory();
+        var client = await SignedInAsync(factory);
+        var initial = await client.GetFromJsonAsync<JsonElement>("/api/quality-profiles");
+        Assert.Equal(2, initial.GetArrayLength());
+        // Fresh-install seeds cap a movie/episode at 12 GB (HD) and 25 GB (UHD) so a remux cannot
+        // be grabbed by default where an encode was wanted. Existing profiles are never reseeded.
+        Assert.Equal("HD-1080p", initial[0].GetProperty("name").GetString());
+        Assert.Equal(12288, initial[0].GetProperty("maxSizeMb").GetInt32());
+        Assert.Equal("UHD-2160p", initial[1].GetProperty("name").GetString());
+        Assert.Equal(25600, initial[1].GetProperty("maxSizeMb").GetInt32());
+
+        var id = initial[0].GetProperty("id").GetInt32();
+        var saved = await client.PutAsJsonAsync($"/api/quality-profiles/{id}", new {
+            name = "HD-1080p", minResolution = 720, cutoffResolution = 1080, allowWebSources = true,
+            allowedSources = "bluray, webdl", maxSizeMb = 12288
+        });
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var remuxOnly = await client.PutAsJsonAsync($"/api/quality-profiles/{id}", new {
+            name = "HD-1080p", minResolution = 720, cutoffResolution = 1080, allowWebSources = true,
+            allowedSources = "remux", maxSizeMb = 0
+        });
+        Assert.Equal(HttpStatusCode.OK, remuxOnly.StatusCode);
+        var unknown = await client.PutAsJsonAsync($"/api/quality-profiles/{id}", new {
+            name = "HD-1080p", minResolution = 720, cutoffResolution = 1080, allowWebSources = true,
+            allowedSources = "bluray, laserdisc", maxSizeMb = 0
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+        Assert.Contains("remux", await unknown.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task QualityProfileInUseByMediaIsNeverDeleted()
     {
         using var factory = new ApiFactory();

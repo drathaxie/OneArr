@@ -65,7 +65,11 @@ public static class ApiEndpoints
         var api = app.MapGroup("/api");
         var tokens = app.Services.GetRequiredService<TokenService>();
         DiagnosticsEndpoints.Map(api);
+        BackupEndpoints.Map(api);
         CalendarEndpoints.Map(api);
+        ProbeEndpoints.Map(api);
+        DuplicateEndpoints.Map(api);
+        ReencoderEndpoints.Map(api);
 
         api.MapGet("/auth/status", async (IDbContextFactory<OneArrDbContext> db, HttpContext ctx) =>
         {
@@ -1887,8 +1891,8 @@ public static class ApiEndpoints
             return "Resolutions must be 480, 720, 1080 or 2160, with cutoff >= minimum.";
         if (body.MinSizeMb is < 0 || body.MaxSizeMb is < 0) return "Size limits cannot be negative.";
         if (body.MinSizeMb is int lo && body.MaxSizeMb is int hi && hi > 0 && lo > hi) return "The minimum size is larger than the maximum.";
-        if (QualityProfile.Words(body.AllowedSources).FirstOrDefault(s => s is not ("bluray" or "webdl" or "webrip" or "hdtv")) is string bad)
-            return $"Unknown source '{bad}'. Use bluray, webdl, webrip or hdtv.";
+        if (QualityProfile.Words(body.AllowedSources).FirstOrDefault(s => s.ToLowerInvariant() is not ("bluray" or "remux" or "webdl" or "webrip" or "hdtv")) is string bad)
+            return $"Unknown source '{bad}'. Use bluray, remux, webdl, webrip or hdtv.";
         foreach (var words in new[] { body.MustContain, body.MustNotContain, body.PreferredWords })
             if (words is { Length: > 500 }) return "Word lists must be under 500 characters.";
         return null;

@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using OneArr.Domain;
+using OneArr.Infrastructure.Media;
 using OneArr.Infrastructure.Persistence;
 
 namespace OneArr.Infrastructure.Library;
@@ -81,13 +82,15 @@ public sealed class LibraryReconciler
     private readonly TimeProvider _time;
     private readonly SemaphoreSlim _lock = new(1, 1);
     private readonly int _reviewListLimit;
+    private readonly MediaProbeService? _probe;
 
-    public LibraryReconciler(IDbContextFactory<OneArrDbContext> db, ILibraryFileSystem fs, TimeProvider time, int reviewListLimit = DefaultReviewListLimit)
+    public LibraryReconciler(IDbContextFactory<OneArrDbContext> db, ILibraryFileSystem fs, TimeProvider time, int reviewListLimit = DefaultReviewListLimit, MediaProbeService? probe = null)
     {
         _db = db;
         _fs = fs;
         _time = time;
         _reviewListLimit = reviewListLimit;
+        _probe = probe;
     }
 
     /// <summary>
@@ -194,10 +197,12 @@ public sealed class LibraryReconciler
             await using var tx = await db.Database.BeginTransactionAsync(ct);
 
             var relinked = 0;
+            var unprobedLinkedIds = new List<int>();
             // Written in batches. Each batch is saved and its new entities are detached, so tracked memory stays bounded by the batch.
             foreach (var chunk in toLink.Chunk(Batch))
             {
                 var batchEntities = new List<object>();
+                var chunkRows = new List<MediaFile>();
                 foreach (var link in chunk)
                 {
                     MediaFile row;
@@ -235,6 +240,8 @@ public sealed class LibraryReconciler
                         }
                     }
 
+                    // A replaced file (same path, new size) must not keep the old file's probe data.
+                    MediaProbeService.ClearIfSizeChanged(row, link.SizeBytes);
                     row.SizeBytes = link.SizeBytes;
                     row.Status = MediaFileStatus.Present;
                     row.MediaItemId = link.MediaItemId;
@@ -250,9 +257,11 @@ public sealed class LibraryReconciler
                     }
                     row.LastVerifiedUtc = now;
                     affectedItems.Add(link.MediaItemId);
+                    chunkRows.Add(row);
                 }
 
                 await SaveAsync(db, ct);
+                unprobedLinkedIds.AddRange(chunkRows.Where(r => r.ProbedAtUtc is null).Select(r => r.Id));
                 foreach (var entity in batchEntities) db.Entry(entity).State = EntityState.Detached;
             }
 
@@ -326,6 +335,10 @@ public sealed class LibraryReconciler
             await db.LibraryScanPlans.Where(p => p.Id == planId).ExecuteUpdateAsync(s => s.SetProperty(p => p.AppliedUtc, now), ct);
             await SaveAsync(db, ct);
             await tx.CommitAsync(ct);
+
+            // Probing is queued only after the apply has committed, in the background: it reads
+            // files and records failures on the rows, and can never fail or block linking.
+            _probe?.QueueProbe(unprobedLinkedIds);
 
             var gate = await CheckAutomationAsync(ct);
             return new ApplyResult(toLink.Count - relinked, relinked, toMiss.Count, toUnknown.Count, markedInaccessible, reviewedItems, fresh.Complete, skipped, gate);
@@ -532,7 +545,10 @@ public sealed class LibraryReconciler
             if (row.MediaItemId is not int itemId || !typeById.TryGetValue(itemId, out var type)) continue;
             var scope = accessible.FirstOrDefault(a => LibraryPaths.IsWithin(row.PathKey, a.Key, windows));
             if (scope.Key is null) continue;
-            if (discovered.ContainsKey(row.PathKey) || ignoredKeys.Contains(row.PathKey) || row.Status == MediaFileStatus.Missing) continue;
+            // Recycled/quarantined rows keep their original path as a record of a deliberate
+            // removal; the file being absent there is expected, never "missing".
+            if (discovered.ContainsKey(row.PathKey) || ignoredKeys.Contains(row.PathKey) || row.Status == MediaFileStatus.Missing
+                || row.Status is MediaFileStatus.Recycled or MediaFileStatus.Quarantined) continue;
 
             // A file inside a folder that could not be read is undecidable, not missing.
             var unreadable = scope.Unreadable.Any(u => row.PathKey == u || LibraryPaths.IsWithin(row.PathKey, u, windows));

@@ -30,6 +30,8 @@ public class OneArrDbContext : DbContext
     public DbSet<ProblemDismissal> ProblemDismissals => Set<ProblemDismissal>();
     public DbSet<BlocklistEntry> Blocklist => Set<BlocklistEntry>();
     public DbSet<LibraryIgnore> LibraryIgnores => Set<LibraryIgnore>();
+    public DbSet<QuarantinedFile> QuarantinedFiles => Set<QuarantinedFile>();
+    public DbSet<ReencodeJob> ReencodeJobs => Set<ReencodeJob>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -123,6 +125,26 @@ public class OneArrDbContext : DbContext
             e.HasIndex(x => x.EpisodeId);
             e.HasOne(x => x.MediaFile).WithMany(f => f.EpisodeLinks).HasForeignKey(x => x.MediaFileId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Episode>().WithMany().HasForeignKey(x => x.EpisodeId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<QuarantinedFile>(e =>
+        {
+            e.HasIndex(x => x.MediaFileId);
+            e.HasIndex(x => new { x.State, x.QuarantinedAtUtc });
+            e.Property(x => x.State).HasConversion<string>().HasMaxLength(16);
+            // No FK to MediaFile on purpose: the quarantine record must survive anything that
+            // happens to the library row, because it is the only map back to the held bytes.
+        });
+
+        b.Entity<ReencodeJob>(e =>
+        {
+            e.HasIndex(x => x.MediaFileId);
+            e.HasIndex(x => new { x.Status, x.CreatedUtc });
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(24);
+            e.Property(x => x.TargetCodec).HasMaxLength(16);
+            e.Property(x => x.Encoder).HasMaxLength(32);
+            // No FK to MediaFile on purpose, like QuarantinedFile: the job record (and its
+            // quarantine path) must survive anything that happens to the library row.
         });
 
         b.Entity<ProblemDismissal>(e => e.HasIndex(x => x.Key).IsUnique());
