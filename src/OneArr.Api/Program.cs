@@ -22,6 +22,11 @@ if (!OneArr.Api.InstanceLock.TryAcquire(configDir))
 }
 // A stop request left by an earlier tray session is stale: this process is starting, not stopping.
 try { File.Delete(Path.Combine(configDir, "stop.request")); } catch (IOException) { }
+// A restore confirmed in Settings is staged beside the live database and swapped in here,
+// under the instance lock and before the secret key or database are opened. The replaced
+// database/key are renamed aside, never deleted. Migrations below then upgrade an older schema.
+var restoreNote = OneArr.Infrastructure.Services.BackupService.ApplyPendingRestore(configDir, Path.Combine(configDir, "onearr.db"));
+if (restoreNote is not null) Console.WriteLine(restoreNote);
 builder.Services.AddHostedService(sp => new OneArr.Api.StopRequestWatcher(configDir, sp.GetRequiredService<IHostApplicationLifetime>()));
 var dbPath = Path.Combine(configDir, "onearr.db");
 var persistentSecretKey = TokenService.LoadOrCreateKey(Path.Combine(configDir, "secret.key"));
@@ -33,8 +38,14 @@ builder.WebHost.UseUrls($"http://{listenAddress}:{port}");
 
 var tmdbBase = Environment.GetEnvironmentVariable("ONEARR_TMDB_BASE_URL");
 builder.Services.AddOneArrInfrastructure(dbPath, Environment.GetEnvironmentVariable("ONEARR_TMDB_API_KEY"),
-    string.IsNullOrWhiteSpace(tmdbBase) ? null : UrlGuard.RequireServiceUrl(tmdbBase));
+    string.IsNullOrWhiteSpace(tmdbBase) ? null : UrlGuard.RequireServiceUrl(tmdbBase), Program.BuildVersion);
 builder.Services.AddSingleton(TimeProvider.System);
+// Recent log messages for Settings > Logs & diagnostics: OneArr's own at Information and up, everything else at Warning and up.
+var logBuffer = new OneArr.Infrastructure.Diagnostics.LogBuffer();
+builder.Services.AddSingleton(logBuffer);
+builder.Logging.AddProvider(new OneArr.Infrastructure.Diagnostics.BufferLoggerProvider(logBuffer));
+builder.Logging.AddFilter<OneArr.Infrastructure.Diagnostics.BufferLoggerProvider>("OneArr", LogLevel.Information);
+builder.Logging.AddFilter<OneArr.Infrastructure.Diagnostics.BufferLoggerProvider>("", LogLevel.Warning);
 builder.Services.AddSingleton(tokens);
 builder.Services.AddSingleton(new TrackerSecretBox(persistentSecretKey));
 builder.Services.AddProblemDetails();
@@ -51,8 +62,11 @@ using (var scope = app.Services.CreateScope())
     await db.Database.MigrateAsync();
     if (!await db.QualityProfiles.AnyAsync())
     {
-        db.QualityProfiles.Add(new QualityProfile { Name = "HD-1080p", MinResolution = 720, CutoffResolution = 1080, AllowWebSources = true });
-        db.QualityProfiles.Add(new QualityProfile { Name = "UHD-2160p", MinResolution = 1080, CutoffResolution = 2160, AllowWebSources = true });
+        // Seeded only into an empty database, so existing profiles are never retuned. The size maxima keep a
+        // first install from grabbing a 40 GB remux where a few-GB encode was wanted; both stay editable
+        // (0 = no limit) and season packs are exempt from size limits.
+        db.QualityProfiles.Add(new QualityProfile { Name = "HD-1080p", MinResolution = 720, CutoffResolution = 1080, AllowWebSources = true, MaxSizeMb = 12288 });
+        db.QualityProfiles.Add(new QualityProfile { Name = "UHD-2160p", MinResolution = 1080, CutoffResolution = 2160, AllowWebSources = true, MaxSizeMb = 25600 });
         await db.SaveChangesAsync();
     }
 }

@@ -31,6 +31,42 @@ namespace OneArr.Infrastructure.Persistence.Migrations
                     b.ToTable("Settings");
                 });
 
+            modelBuilder.Entity("OneArr.Domain.BlocklistEntry", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("DownloadJobId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("EpisodeId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("InfoHash")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("MediaItemId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReleaseTitle")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InfoHash");
+
+                    b.ToTable("Blocklist");
+                });
+
             modelBuilder.Entity("OneArr.Domain.DownloadClientConfig", b =>
                 {
                     b.Property<int>("Id")
@@ -93,6 +129,9 @@ namespace OneArr.Infrastructure.Persistence.Migrations
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Blocklisted")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("Category")
@@ -158,6 +197,10 @@ namespace OneArr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("NotifiedStatus")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
                     b.Property<double>("Progress")
                         .HasColumnType("REAL");
 
@@ -190,6 +233,9 @@ namespace OneArr.Infrastructure.Persistence.Migrations
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("AbsoluteNumber")
                         .HasColumnType("INTEGER");
 
                     b.Property<DateOnly?>("AirDate")
@@ -415,6 +461,31 @@ namespace OneArr.Infrastructure.Persistence.Migrations
                     b.ToTable("JobHistories");
                 });
 
+            modelBuilder.Entity("OneArr.Domain.LibraryIgnore", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PathKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PathKey")
+                        .IsUnique();
+
+                    b.ToTable("LibraryIgnores");
+                });
+
             modelBuilder.Entity("OneArr.Domain.LibraryRoot", b =>
                 {
                     b.Property<int>("Id")
@@ -492,6 +563,21 @@ namespace OneArr.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("AudioTracksJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("BitrateBps")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ColorTransfer")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Container")
+                        .HasColumnType("TEXT");
+
+                    b.Property<double?>("DurationSeconds")
+                        .HasColumnType("REAL");
+
                     b.Property<DateTimeOffset>("FirstSeenUtc")
                         .HasColumnType("TEXT");
 
@@ -516,16 +602,54 @@ namespace OneArr.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ProbeError")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("ProbedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReleaseTitle")
+                        .HasColumnType("TEXT");
+
                     b.Property<int?>("Resolution")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Revision")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
+
+                    b.Property<string>("SampledHash")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("SampledHashMtimeTicks")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("SampledHashSizeBytes")
                         .HasColumnType("INTEGER");
 
                     b.Property<long>("SizeBytes")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("Source")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(16)
                         .HasColumnType("TEXT");
+
+                    b.Property<string>("SubtitleTracksJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("VideoCodec")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("VideoHeight")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("VideoWidth")
+                        .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
 
@@ -560,10 +684,19 @@ namespace OneArr.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("AlternateTitles")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateOnly?>("DigitalReleaseDate")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("HasFile")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsAnime")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("LegacyPath")
@@ -589,6 +722,9 @@ namespace OneArr.Infrastructure.Persistence.Migrations
                     b.Property<string>("Overview")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateOnly?>("PhysicalReleaseDate")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("PosterPath")
                         .HasColumnType("TEXT");
 
@@ -607,6 +743,9 @@ namespace OneArr.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("RootFolder")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateOnly?>("TheatricalReleaseDate")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Title")
@@ -690,19 +829,176 @@ namespace OneArr.Infrastructure.Persistence.Migrations
                     b.Property<bool>("AllowWebSources")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("AllowedSources")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("CutoffResolution")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("MaxSizeMb")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("MinResolution")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("MinSizeMb")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("MustContain")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("MustNotContain")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("PreferredWords")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("UpgradesAllowed")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.ToTable("QualityProfiles");
+                });
+
+            modelBuilder.Entity("OneArr.Domain.QuarantinedFile", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("MediaFileId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("OriginalPath")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("QuarantinePath")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("QuarantinedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("ResolvedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SidecarsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MediaFileId");
+
+                    b.HasIndex("State", "QuarantinedAtUtc");
+
+                    b.ToTable("QuarantinedFiles");
+                });
+
+            modelBuilder.Entity("OneArr.Domain.ReencodeJob", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Encoder")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("EtaSeconds")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset?>("FinishedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LogTail")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("MaxHeight")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("MediaFileId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Message")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("MinSavingsPercent")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("OutputPath")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("OutputSizeBytes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double>("ProgressPercent")
+                        .HasColumnType("REAL");
+
+                    b.Property<string>("QuarantinePath")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Quality")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("SkipHdr")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SourcePath")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("SourceSizeBytes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset?>("StartedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TargetCodec")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TempPath")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MediaFileId");
+
+                    b.HasIndex("Status", "CreatedUtc");
+
+                    b.ToTable("ReencodeJobs");
                 });
 
             modelBuilder.Entity("OneArr.Domain.SearchAttempt", b =>

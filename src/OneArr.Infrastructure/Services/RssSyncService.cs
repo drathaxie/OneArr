@@ -128,6 +128,8 @@ public sealed class RssSyncService
         var parsed = _parser.Parse(release.Title);
         if (parsed.IsUnsafeName) return null;
         var title = ReleaseParser.NormalizeTitle(parsed.Title);
+        if (parsed.Season is null && parsed.AbsoluteEpisodes is { Count: 1 } abs)
+            return indexer.TvEnabled && wanted.Absolute.TryGetValue((title, abs[0]), out var anime) ? anime : null;
         if (parsed.Season is int season)
         {
             // Single episodes only. Season packs and multi-episode releases are left to the wanted search, which can
@@ -142,9 +144,10 @@ public sealed class RssSyncService
 
     private sealed record Wanted(
         Dictionary<(string Title, int Season, int Episode), (int MediaItemId, int? EpisodeId)> Episodes,
-        Dictionary<string, List<(int Id, int? Year)>> Movies)
+        Dictionary<string, List<(int Id, int? Year)>> Movies,
+        Dictionary<(string Title, int Absolute), (int MediaItemId, int? EpisodeId)> Absolute)
     {
-        public int Count => Episodes.Count + Movies.Sum(m => m.Value.Count);
+        public int Count => Episodes.Count + Movies.Sum(m => m.Value.Count) + Absolute.Count;
     }
 
     private async Task<Wanted> WantedAsync(OneArrDbContext db, CancellationToken ct)
@@ -153,31 +156,50 @@ public sealed class RssSyncService
         var tomorrow = DateOnly.FromDateTime(now.UtcDateTime).AddDays(1);
         var busy = (await db.DownloadJobs.AsNoTracking().Where(j => Blocking.Contains(j.Status))
             .Select(j => new ValueTuple<int?, int?>(j.MediaItemId, j.EpisodeId)).ToListAsync(ct)).ToHashSet();
+        // Items that already have a file are included for profiles with upgrades on (and a recycle bin set), so a PROPER or a
+        // better release in the feed can replace them. The ranker decides whether a release really is better.
+        var upgradeProfiles = string.IsNullOrWhiteSpace(await _settings.GetAsync(SettingKeys.RecycleBin, ct))
+            ? new List<int>()
+            : await db.QualityProfiles.AsNoTracking().Where(p => p.UpgradesAllowed).Select(p => p.Id).ToListAsync(ct);
 
         var episodes = await (from e in db.Episodes.AsNoTracking()
                               join m in db.MediaItems.AsNoTracking() on e.MediaItemId equals m.Id
-                              where m.MediaType == MediaType.Series && m.Monitored && e.Monitored && !e.HasFile && e.AirDate != null && e.AirDate <= tomorrow
-                              select new { e.Id, MediaItemId = m.Id, m.Title, e.SeasonNumber, e.EpisodeNumber, e.AirDate, e.AirDateUtc }).ToListAsync(ct);
+                              where m.MediaType == MediaType.Series && m.Monitored && m.LibraryReviewedUtc != null && e.Monitored && (!e.HasFile || upgradeProfiles.Contains(m.QualityProfileId)) && e.AirDate != null && e.AirDate <= tomorrow
+                              select new { e.Id, MediaItemId = m.Id, m.Title, m.AlternateTitles, e.SeasonNumber, e.EpisodeNumber, e.AirDate, e.AirDateUtc, m.IsAnime, e.AbsoluteNumber }).ToListAsync(ct);
         var byEpisode = new Dictionary<(string, int, int), (int, int?)>();
+        var byAbsolute = new Dictionary<(string, int), (int, int?)>();
         foreach (var e in episodes)
         {
             if (busy.Contains(((int?)e.MediaItemId, (int?)e.Id)) || !Episode.HasAired(e.AirDate, e.AirDateUtc, now)) continue;
-            byEpisode.TryAdd((ReleaseParser.NormalizeTitle(e.Title), e.SeasonNumber, e.EpisodeNumber), (e.MediaItemId, e.Id));
+            foreach (var name in Names(e.Title, e.AlternateTitles))
+            {
+                byEpisode.TryAdd((name, e.SeasonNumber, e.EpisodeNumber), (e.MediaItemId, e.Id));
+                if (e.IsAnime && e.AbsoluteNumber is int abs) byAbsolute.TryAdd((name, abs), (e.MediaItemId, e.Id));
+            }
         }
 
         var movies = await db.MediaItems.AsNoTracking()
-            .Where(m => m.MediaType == MediaType.Movie && m.Monitored && !m.HasFile)
-            .Select(m => new { m.Id, m.Title, m.Year }).ToListAsync(ct);
+            .Where(m => m.MediaType == MediaType.Movie && m.Monitored && m.LibraryReviewedUtc != null && (!m.HasFile || upgradeProfiles.Contains(m.QualityProfileId)))
+            .Select(m => new { m.Id, m.Title, m.Year, m.AlternateTitles, m.TheatricalReleaseDate, m.DigitalReleaseDate, m.PhysicalReleaseDate }).ToListAsync(ct);
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
         var byMovie = new Dictionary<string, List<(int, int?)>>();
         foreach (var m in movies)
         {
             if (busy.Contains(((int?)m.Id, (int?)null))) continue;
-            var key = ReleaseParser.NormalizeTitle(m.Title);
-            if (!byMovie.TryGetValue(key, out var list)) byMovie[key] = list = [];
-            list.Add((m.Id, m.Year));
+            if (!MediaItem.MovieAvailable(m.TheatricalReleaseDate, m.DigitalReleaseDate, m.PhysicalReleaseDate, today)) continue;
+            foreach (var key in Names(m.Title, m.AlternateTitles))
+            {
+                if (!byMovie.TryGetValue(key, out var list)) byMovie[key] = list = [];
+                list.Add((m.Id, m.Year));
+            }
         }
-        return new Wanted(byEpisode, byMovie);
+        return new Wanted(byEpisode, byMovie, byAbsolute);
     }
+
+    /// <summary>Normalized keys for the title and each alternate title.</summary>
+    private static IEnumerable<string> Names(string title, string? alternates) =>
+        new MediaItem { Title = title, AlternateTitles = alternates }.AlternateTitleList().Prepend(title)
+            .Select(ReleaseParser.NormalizeTitle).Where(k => k.Length > 1).Distinct();
 
     /// <summary>Records the grab in the same search history the wanted search uses, so the item shows why it was grabbed
     /// and is not searched again while it downloads.</summary>

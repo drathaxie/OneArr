@@ -78,6 +78,11 @@ export interface SettingsData {
   seriesNamingTemplate?: string;
   torrentRoot: string | null;
   mediaRoot: string | null;
+  recycleBin?: string | null;
+  notifyWebhookHost?: string | null;
+  notifyOnGrab?: boolean;
+  notifyOnImport?: boolean;
+  notifyOnFailure?: boolean;
   automaticGrabbing: boolean;
   automaticImport?: boolean;
   defaultMovieRoot: string | null;
@@ -126,6 +131,13 @@ export interface MediaDetail {
   legacyPath: string | null;
   legacySource: string | null;
   availability?: string | null;
+  theatricalReleaseDate?: string | null;
+  digitalReleaseDate?: string | null;
+  physicalReleaseDate?: string | null;
+  /** False for a movie still only in cinemas: automatic search waits for its digital or disc release. */
+  releasedForSearch?: boolean;
+  isAnime?: boolean;
+  alternateTitles?: string[];
   availableEpisodes?: number | null;
   applicableEpisodes?: number | null;
   seasons: DetailSeason[];
@@ -158,6 +170,13 @@ export interface QualityProfile {
   minResolution: number;
   cutoffResolution: number;
   allowWebSources: boolean;
+  allowedSources?: string | null;
+  minSizeMb?: number;
+  maxSizeMb?: number;
+  mustContain?: string | null;
+  mustNotContain?: string | null;
+  preferredWords?: string | null;
+  upgradesAllowed?: boolean;
 }
 
 export interface MetadataResult {
@@ -353,4 +372,328 @@ export interface ImportPreview {
   createdAt: string;
   plans: ImportPlan[];
   fingerprint: string;
+}
+
+export interface BackupCounts {
+  mediaItems: number;
+  qualityProfiles: number;
+  libraryRoots: number;
+  settingsKeys: number;
+  indexers: number;
+  downloadClients: number;
+}
+
+export interface BackupInfo {
+  name: string;
+  sizeBytes: number;
+  createdUtc: string;
+  /** "excluded": secrets scrubbed out. "encrypted": full backup, passphrase-encrypted. */
+  secretsMode: "excluded" | "encrypted";
+  appVersion: string | null;
+  schemaMigration: string | null;
+}
+
+export interface BackupSchedule {
+  enabled: boolean;
+  intervalHours: number;
+  retention: number;
+  folder: string;
+  lastSuccessUtc: string | null;
+  lastError: string | null;
+  nextDueUtc: string | null;
+}
+
+export interface BackupsData {
+  schedule: BackupSchedule;
+  backups: BackupInfo[];
+  pendingRestore: boolean;
+}
+
+export interface RestorePreview {
+  stagingId: string;
+  secretsMode: "excluded" | "encrypted";
+  appVersion: string;
+  createdUtc: string;
+  schemaMigration: string;
+  archive: BackupCounts;
+  current: BackupCounts;
+  warnings: string[];
+}
+
+export interface ToolStatus {
+  found: boolean;
+  path: string | null;
+  version: string | null;
+  /** "settings" | "PATH" | "downloaded" */
+  source: string | null;
+  problem: string | null;
+}
+
+export interface FfmpegDownloadState {
+  /** idle | downloading | verifying | extracting | done | failed */
+  phase: string;
+  bytesReceived: number;
+  totalBytes: number | null;
+  message: string | null;
+  startedUtc: string | null;
+  finishedUtc: string | null;
+}
+
+export interface ProbeBackfillState {
+  running: boolean;
+  total: number;
+  done: number;
+  failed: number;
+  message: string | null;
+  startedUtc: string | null;
+  finishedUtc: string | null;
+}
+
+export interface FfmpegStatusData {
+  tools: {
+    ffmpeg: ToolStatus;
+    ffprobe: ToolStatus;
+    configuredPath: string | null;
+    toolsFolder: string;
+    downloadSupported: boolean;
+    downloadUnsupportedReason: string | null;
+    downloadSource: string;
+    download: FfmpegDownloadState;
+  };
+  counts: { present: number; probed: number; unprobed: number; failed: number };
+  backfill: ProbeBackfillState;
+}
+
+export interface ProbeFailure {
+  mediaFileId: number;
+  path: string;
+  error: string;
+  probedAtUtc: string | null;
+}
+
+export interface DuplicateFile {
+  mediaFileId: number;
+  path: string;
+  sizeBytes: number;
+  resolution: number | null;
+  source: string | null;
+  revision: number;
+  videoCodec: string | null;
+  videoWidth: number | null;
+  videoHeight: number | null;
+  bitrateBps: number | null;
+  durationSeconds: number | null;
+  probed: boolean;
+  probeFailed: boolean;
+  summary: string;
+  recommendedKeep: boolean;
+  exactDuplicate: boolean;
+  exactDuplicateOfMediaFileId: number | null;
+  removable: boolean;
+  blockedReason: string | null;
+  episodeIds: number[];
+  coversMultipleEpisodes: boolean;
+}
+
+export interface DuplicateSet {
+  key: string;
+  kind: "movie" | "episode";
+  mediaItemId: number;
+  title: string;
+  year: number | null;
+  episodeId: number | null;
+  seasonNumber: number | null;
+  episodeNumber: number | null;
+  episodeTitle: string | null;
+  files: DuplicateFile[];
+  reclaimableBytes: number;
+  hasExactDuplicates: boolean;
+}
+
+export interface DuplicatesPreview {
+  sets: DuplicateSet[];
+  totalReclaimableBytes: number;
+  setCount: number;
+  quarantine: {
+    folder: string | null;
+    retentionDays: number;
+    problem: string | null;
+    heldCount: number;
+    heldBytes: number;
+  };
+  seeding: {
+    clientsChecked: number;
+    unreachableClients: string[];
+    warnings: string[];
+  };
+}
+
+export interface DuplicateApplyResult {
+  results: { mediaFileId: number; path: string; moved: boolean; quarantinePath: string | null; message: string }[];
+  movedCount: number;
+  skippedCount: number;
+  reclaimedBytes: number;
+}
+
+export interface QuarantineEntry {
+  id: number;
+  mediaFileId: number;
+  originalPath: string;
+  quarantinePath: string;
+  sizeBytes: number;
+  reason: string;
+  quarantinedAtUtc: string;
+  purgeAfterUtc: string | null;
+  filePresent: boolean;
+}
+
+export interface QuarantineList {
+  folder: string | null;
+  retentionDays: number;
+  entries: QuarantineEntry[];
+  totalBytes: number;
+}
+
+
+export interface ReencodeRule {
+  mediaTypes: string;
+  minSizeGb: number;
+  sourceCodecs: string;
+  includeRemux: boolean;
+  targetCodec: string;
+  quality: number;
+  encoderPreference: string;
+  maxHeight: number;
+  minSavingsPercent: number;
+  skipHdr: boolean;
+  minBitrateMbps: number;
+  concurrency: number;
+  scheduleStartHour: number | null;
+  scheduleEndHour: number | null;
+}
+
+export interface EncoderStatus {
+  name: string;
+  codec: string;
+  kind: string;
+  hardware: boolean;
+  label: string;
+  listed: boolean;
+  tested: boolean;
+  usable: boolean | null;
+  testMessage: string | null;
+  testSpeed: number | null;
+  testedUtc: string | null;
+}
+
+export interface EncodersData {
+  ffmpegFound: boolean;
+  problem: string | null;
+  hwaccels: string[];
+  encoders: EncoderStatus[];
+  autoHevcEncoder: string | null;
+  autoAv1Encoder: string | null;
+}
+
+export interface ReencodePreviewFile {
+  mediaFileId: number;
+  path: string;
+  title: string;
+  mediaType: string;
+  sizeBytes: number;
+  videoCodec: string | null;
+  videoWidth: number | null;
+  videoHeight: number | null;
+  bitrateBps: number | null;
+  durationSeconds: number | null;
+  source: string | null;
+  estimatedOutputBytes: number;
+  estimatedSavingsBytes: number;
+  blockedReason: string | null;
+}
+
+export interface ReencodePreview {
+  files: ReencodePreviewFile[];
+  totalSizeBytes: number;
+  totalEstimatedOutputBytes: number;
+  totalEstimatedSavingsBytes: number;
+  unprobedCount: number;
+  probeFailedCount: number;
+  excludedCounts: Record<string, number>;
+  seeding: { clientsChecked: number; unreachableClients: string[]; warnings: string[] };
+  resolvedEncoder: string | null;
+  encoderProblem: string | null;
+}
+
+export interface ReencodeJob {
+  id: number;
+  mediaFileId: number;
+  status: string;
+  sourcePath: string;
+  sourceSizeBytes: number;
+  targetCodec: string;
+  quality: number;
+  encoder: string;
+  maxHeight: number;
+  minSavingsPercent: number;
+  progressPercent: number;
+  etaSeconds: number | null;
+  outputPath: string | null;
+  outputSizeBytes: number | null;
+  quarantinePath: string | null;
+  attempts: number;
+  message: string | null;
+  logTail: string | null;
+  createdUtc: string;
+  startedUtc: string | null;
+  finishedUtc: string | null;
+}
+
+export interface ReencoderStatus {
+  rule: ReencodeRule;
+  queuePaused: boolean;
+  inScheduleWindow: boolean;
+  runningCount: number;
+  encoders: EncodersData;
+  jobs: ReencodeJob[];
+}
+
+export interface ReencodeEnqueueResult {
+  jobIds: number[];
+  skipped: { mediaFileId: number; message: string }[];
+  message: string;
+}
+
+/** Multipart POST (restore preview upload). Same auth and error shape as api(). */
+export async function apiUpload<T = unknown>(path: string, form: FormData): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(path, { method: "POST", headers, body: form });
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : undefined;
+  if (!res.ok) {
+    if (res.status === 401) setToken(null);
+    throw new ApiError(res.status, data?.error ?? `Request failed (${res.status})`, data);
+  }
+  return data as T;
+}
+
+/** Downloads a backup archive through the authenticated API and saves it via a blob URL. */
+export async function apiDownload(path: string, filename: string): Promise<void> {
+  const headers: Record<string, string> = {};
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(path, { headers });
+  if (!res.ok) {
+    if (res.status === 401) setToken(null);
+    throw new ApiError(res.status, `Download failed (${res.status})`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
 }

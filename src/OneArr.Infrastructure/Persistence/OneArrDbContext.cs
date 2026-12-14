@@ -28,6 +28,10 @@ public class OneArrDbContext : DbContext
     public DbSet<MediaFileEpisode> MediaFileEpisodes => Set<MediaFileEpisode>();
     public DbSet<LibraryScanPlan> LibraryScanPlans => Set<LibraryScanPlan>();
     public DbSet<ProblemDismissal> ProblemDismissals => Set<ProblemDismissal>();
+    public DbSet<BlocklistEntry> Blocklist => Set<BlocklistEntry>();
+    public DbSet<LibraryIgnore> LibraryIgnores => Set<LibraryIgnore>();
+    public DbSet<QuarantinedFile> QuarantinedFiles => Set<QuarantinedFile>();
+    public DbSet<ReencodeJob> ReencodeJobs => Set<ReencodeJob>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -61,6 +65,8 @@ public class OneArrDbContext : DbContext
             e.HasIndex(x => x.DownloadClientId);
             e.Property(x => x.MediaType).HasConversion<string>().HasMaxLength(16);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(16);
+            // Stored like Status, so the two can be compared in SQL.
+            e.Property(x => x.NotifiedStatus).HasConversion<string>().HasMaxLength(16);
         });
 
         b.Entity<DownloadClientHealth>(e =>
@@ -121,7 +127,31 @@ public class OneArrDbContext : DbContext
             e.HasOne<Episode>().WithMany().HasForeignKey(x => x.EpisodeId).OnDelete(DeleteBehavior.Cascade);
         });
 
+        b.Entity<QuarantinedFile>(e =>
+        {
+            e.HasIndex(x => x.MediaFileId);
+            e.HasIndex(x => new { x.State, x.QuarantinedAtUtc });
+            e.Property(x => x.State).HasConversion<string>().HasMaxLength(16);
+            // No FK to MediaFile on purpose: the quarantine record must survive anything that
+            // happens to the library row, because it is the only map back to the held bytes.
+        });
+
+        b.Entity<ReencodeJob>(e =>
+        {
+            e.HasIndex(x => x.MediaFileId);
+            e.HasIndex(x => new { x.Status, x.CreatedUtc });
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(24);
+            e.Property(x => x.TargetCodec).HasMaxLength(16);
+            e.Property(x => x.Encoder).HasMaxLength(32);
+            // No FK to MediaFile on purpose, like QuarantinedFile: the job record (and its
+            // quarantine path) must survive anything that happens to the library row.
+        });
+
         b.Entity<ProblemDismissal>(e => e.HasIndex(x => x.Key).IsUnique());
+        b.Entity<BlocklistEntry>(e => e.HasIndex(x => x.InfoHash));
+        b.Entity<LibraryIgnore>(e => e.HasIndex(x => x.PathKey).IsUnique());
+        // Existing files are original releases (revision 1), not "revision 0", or every release would look like a proper of them.
+        b.Entity<MediaFile>().Property(x => x.Revision).HasDefaultValue(1);
 
         b.Entity<FileRecord>(e => e.HasIndex(x => x.Path).IsUnique());
         b.Entity<AppSetting>(e => e.HasKey(x => x.Key));

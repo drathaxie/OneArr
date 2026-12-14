@@ -4,13 +4,15 @@ import { api, formatBytes, type MetadataResult, type QualityProfile } from "./ap
 type Root = { id: number; mediaType: string; path: string; label: string | null; lastState: string; lastMessage: string | null; lastSuccessfulScanUtc: string | null };
 type Mapping = { id?: number; mediaType: string; sourcePrefix: string; targetPrefix: string };
 type Status = { windows: boolean; automation: { allowed: boolean; reason: string }; roots: Root[]; mappings: Mapping[] };
-type Entry = { path: string; key?: string; method?: string; reason?: string; mediaType?: string; candidateIds?: number[]; suggestedTitle?: string | null; suggestedYear?: number | null };
+type Entry = { path: string; key?: string; method?: string; reason?: string; mediaType?: string; candidateIds?: number[]; suggestedTitle?: string | null; suggestedYear?: number | null; tmdbId?: string | null };
 type RootReport = { id: number; path: string; state: string; message: string | null; filesFound: number; skippedReparsePoints: number; unreadableFolders: number; complete: boolean; incompleteReason: string | null };
 type Plan = {
   planId: number;
   plan: {
     roots: RootReport[]; links: (Entry & { sizeBytes: number; resolution?: number | null; mediaItemId: number; mediaFileId: number | null })[]; missing: (Entry & { mediaItemId?: number })[];
-    unknown: (Entry & { reason?: string; mediaItemId?: number })[]; ambiguous: Entry[]; unmatched: Entry[]; alreadyLinked: number; filesUnderUnavailableRoots: number;
+    unknown: (Entry & { reason?: string; mediaItemId?: number })[]; ambiguous: Entry[]; unmatched: Entry[]; alreadyLinked: number; filesUnderUnavailableRoots: number; ignoredCount?: number;
+    // True totals. The ambiguous/unmatched lists above are capped for review, so their lengths understate a large library.
+    ambiguousCount?: number; unmatchedCount?: number;
     complete: boolean; warnings: string[];
   };
 };
@@ -74,7 +76,10 @@ export function LibraryPanel({ showMappings = true }: { showMappings?: boolean }
   async function apply() {
     if (!plan) return;
     const count = selectedCount(plan, unchecked);
-    if (!confirm(`Apply ${count} change(s) to OneArr's database? No files will be moved, renamed, copied, linked or deleted.`)) return;
+    const prompt = count === 0
+      ? `Record that you reviewed the ${plan.plan.unmatchedCount ?? plan.plan.unmatched.length} unmatched file(s)? Nothing will be linked, and no files will be moved, renamed, copied, linked or deleted.`
+      : `Apply ${count} change(s) to OneArr's database? No files will be moved, renamed, copied, linked or deleted.`;
+    if (!confirm(prompt)) return;
     await run(async () => {
       const res = await api<ApplyResult>("POST", `/api/library/plans/${plan.planId}/apply`, { excludePaths: [...unchecked], acknowledgeUnmatched: acknowledge });
       setAcknowledge(false);
@@ -149,18 +154,20 @@ export function LibraryPanel({ showMappings = true }: { showMappings?: boolean }
             {result.skipped.length > 0 && <ul>{result.skipped.map((s, i) => <li key={i} className="muted">{s}</li>)}</ul>}
           </div>
         )}
-        {plan && <PlanView plan={plan} unchecked={unchecked} onToggle={toggle} busy={busy} onApply={apply} acknowledge={acknowledge} onAcknowledge={setAcknowledge} roots={status.roots} />}
+        {plan && <PlanView plan={plan} unchecked={unchecked} onToggle={toggle} busy={busy} onApply={apply} acknowledge={acknowledge} onAcknowledge={setAcknowledge} roots={status.roots} onRescan={preview} />}
       </div>
     </>
   );
 }
 
-function PlanView({ plan, unchecked, onToggle, busy, onApply, acknowledge, onAcknowledge, roots }: {
+function PlanView({ plan, unchecked, onToggle, busy, onApply, acknowledge, onAcknowledge, roots, onRescan }: {
   plan: Plan; unchecked: Set<string>; onToggle: (path: string) => void; busy: boolean; onApply: () => void;
-  acknowledge: boolean; onAcknowledge: (value: boolean) => void; roots: Root[];
+  acknowledge: boolean; onAcknowledge: (value: boolean) => void; roots: Root[]; onRescan: () => void;
 }) {
   const p = plan.plan;
   const selected = selectedCount(plan, unchecked);
+  const ambiguousCount = p.ambiguousCount ?? p.ambiguous.length;
+  const unmatchedCount = p.unmatchedCount ?? p.unmatched.length;
   const [titles, setTitles] = useState<Record<number, string>>({});
   useEffect(() => {
     (async () => {
@@ -172,13 +179,27 @@ function PlanView({ plan, unchecked, onToggle, busy, onApply, acknowledge, onAck
     })();
   }, [plan.planId]);
   const titleFor = (id?: number) => (id !== undefined && titles[id] ? titles[id] : undefined);
+  const [ignored, setIgnored] = useState<Set<string>>(new Set());
+  const [ignoreMessage, setIgnoreMessage] = useState<string | null>(null);
+  async function ignore(paths: string[]) {
+    try {
+      const res = await api<{ message: string }>("POST", "/api/library/ignores", { paths });
+      setIgnored((prev) => new Set([...prev, ...paths]));
+      setIgnoreMessage(res.message);
+    } catch (e) { setIgnoreMessage((e as Error).message); }
+  }
   return (
     <div style={{ marginTop: ".75rem" }}>
       <p>
         <strong>{p.links.length}</strong> to link · <strong>{p.missing.length}</strong> to mark missing · {p.alreadyLinked} already linked ·{" "}
-        {p.ambiguous.length} ambiguous · {p.unmatched.length} unmatched
+        {ambiguousCount} ambiguous · {unmatchedCount} unmatched
+        {(p.ignoredCount ?? 0) > 0 && <> · {p.ignoredCount} extras or ignored (skipped)</>}
         {p.filesUnderUnavailableRoots > 0 && <> · {p.filesUnderUnavailableRoots} under unavailable folders (left unchanged)</>}
       </p>
+      {/* Bulk import first: on a fresh install everything is unmatched, and burying this under
+          hundreds of listed files left the acknowledgement at the bottom as the only visible
+          action — which links nothing. */}
+      {unmatchedCount > 0 && <BulkCatalogPanel onRescan={onRescan} />}
       {p.warnings.map((w, i) => <p key={i} className="muted">{w}</p>)}
       {p.roots.map((r) => r.state !== "Accessible" && <p key={r.id} className="error">{r.path}: {r.message}</p>)}
       {p.roots.map((r) => r.state === "Accessible" && !r.complete && (
@@ -222,26 +243,175 @@ function PlanView({ plan, unchecked, onToggle, busy, onApply, acknowledge, onAck
           <ul>{p.ambiguous.slice(0, PAGE_LIMIT).map((a) => <li key={a.path}><span className="muted">{a.path}</span> — {a.reason}{a.candidateIds && a.candidateIds.length > 0 ? ` Possible matches: ${a.candidateIds.map((id) => titles[id] ?? `#${id}`).join(", ")}` : ""}</li>)}</ul>
         </>
       )}
-      {p.unmatched.length > 0 && (
+      {unmatchedCount > 0 && (
         <>
           <h2>Unmatched (not linked)</h2>
           <ul>{p.unmatched.slice(0, PAGE_LIMIT).map((u) => (
             <li key={u.path} className="row spread">
               <span><span className="muted">{u.path}</span> — {u.reason}</span>
-              {u.suggestedTitle && <AddFromUnmatched entry={u} roots={roots} />}
+              <span className="row">
+                {u.suggestedTitle && <AddFromUnmatched entry={u} roots={roots} />}
+                <button className="small" disabled={ignored.has(u.path)} onClick={() => ignore([u.path])}>{ignored.has(u.path) ? "Ignored" : "Ignore"}</button>
+              </span>
             </li>
           ))}</ul>
-          {p.unmatched.length > PAGE_LIMIT && <p className="muted">Showing the first {PAGE_LIMIT} of {p.unmatched.length}.</p>}
+          {unmatchedCount > PAGE_LIMIT && <p className="muted">Showing the first {PAGE_LIMIT} of {unmatchedCount}.</p>}
+          <button className="small" onClick={() => ignore(p.unmatched.slice(0, PAGE_LIMIT).map((u) => u.path))}>Ignore all listed</button>
+          {ignoreMessage && <p className="muted">{ignoreMessage}</p>}
+          <p className="muted">Ignored files are skipped by every later scan: not matched, not linked, not counted. Nothing on disk changes. Extras in Plex-style folders (Featurettes, Trailers, Behind The Scenes…) are skipped automatically.</p>
         </>
       )}
 
-      {p.unmatched.length > 0 && (
+      {unmatchedCount > 0 && (
         <label className="inline" style={{ marginBottom: ".5rem" }}>
           <input type="checkbox" checked={acknowledge} onChange={(e) => onAcknowledge(e.target.checked)} />
-          {" "}I have reviewed the {p.unmatched.length} unmatched file(s). They are not in the catalog. Automatic grabbing stays paused until this is acknowledged.
+          {" "}I have reviewed the {unmatchedCount} unmatched file(s). They are not in the catalog. Automatic grabbing stays paused until this is acknowledged.
         </label>
       )}
-      <div><button className="primary" disabled={busy || selected === 0} onClick={onApply}>Apply {selected} change(s)</button></div>
+      {/* Acknowledging unmatched files is itself an apply, even when nothing links or goes missing.
+          Gating on selected alone dead-ends a fresh catalog: every file unmatched, Apply 0 forever. */}
+      <div><button className="primary" disabled={busy || (selected === 0 && !acknowledge)} onClick={onApply}>{selected === 0 && acknowledge ? "Apply acknowledgement (0 changes)" : `Apply ${selected} change(s)`}</button></div>
+    </div>
+  );
+}
+
+type BulkCandidate = { providerId: string; title: string; year: number | null; overview?: string | null; posterPath?: string | null };
+type BulkGroup = {
+  mediaType: string; title: string | null; year: number | null; rootFolder: string; fileCount: number;
+  samplePath: string; tmdbId: string | null; candidates: BulkCandidate[]; preselectedProviderId: string | null; error: string | null;
+};
+type BulkPreview = {
+  groups: BulkGroup[]; unmatchedFileCount: number; unidentifiableCount: number;
+  unidentifiableSamples: { path: string; reason: string }[];
+};
+type BulkApplyResult = {
+  added: number; existing: number; failed: number; addedTitles: string[]; existingTitles: string[];
+  failures: { mediaType: string; providerId: string; reason: string }[];
+};
+
+/**
+ * Builds catalog entries from every unmatched file, grouped by parsed title. Preselection is a
+ * suggestion the operator reviews: exact matches, the popular exact-title show when the folder
+ * has no year, and clear fuzzy matches arrive chosen; everything else starts on Skip. Creating
+ * entries touches no files and links nothing by itself — the scan preview refreshes right after,
+ * and applying that preview does the linking.
+ */
+function BulkCatalogPanel({ onRescan }: { onRescan: () => void }) {
+  const [preview, setPreview] = useState<BulkPreview | null>(null);
+  const [choices, setChoices] = useState<Record<number, string>>({});
+  const [monitored, setMonitored] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<BulkApplyResult | null>(null);
+
+  async function load() {
+    setBusy(true);
+    setError(null);
+    setResult(null);
+    try {
+      const res = await api<BulkPreview>("POST", "/api/library/unmatched/preview");
+      setPreview(res);
+      setChoices(Object.fromEntries(res.groups.map((g, i) => [i, g.preselectedProviderId ?? ""])));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const selected = preview ? preview.groups.filter((_, i) => choices[i]).length : 0;
+
+  async function apply() {
+    if (!preview || selected === 0) return;
+    if (!confirm(`Create ${selected} catalog entr${selected === 1 ? "y" : "ies"}${monitored ? ", monitored" : ", unmonitored"}? No files will be moved, renamed, copied or deleted. A scan preview runs right after so you can apply the linking.`)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const selections = preview.groups
+        .map((g, i) => ({ g, providerId: choices[i] }))
+        .filter((s) => s.providerId)
+        // samplePath lets the backend stamp the group's title folder on the entry, so the
+        // rescan links its files even when the folder spelling differs from the catalog title.
+        .map((s) => ({ type: s.g.mediaType.toLowerCase(), providerId: s.providerId, rootFolder: s.g.rootFolder, samplePath: s.g.samplePath }));
+      setResult(await api<BulkApplyResult>("POST", "/api/library/unmatched/apply", { selections, monitored }));
+      onRescan();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!preview) {
+    return (
+      <div style={{ marginBottom: ".75rem" }}>
+        <p className="muted">
+          The scan only links files to catalog entries that already exist. On a fresh install, build the catalog
+          from these files instead of adding titles one at a time.
+        </p>
+        <button className="primary" disabled={busy} onClick={load}>{busy ? "Grouping unmatched files…" : "Build catalog from unmatched files"}</button>
+        {error && <p className="error">{error}</p>}
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ marginBottom: ".75rem" }}>
+      <p>
+        <strong>{preview.groups.length}</strong> title(s) from {preview.unmatchedFileCount} unmatched file(s).
+        Likely matches are preselected for you to review; anything unclear is set to Skip. Nothing is created until you confirm below.
+      </p>
+      {preview.unidentifiableCount > 0 && (
+        <div>
+          <p className="muted">{preview.unidentifiableCount} file(s) cannot be identified from their path and will not be imported:</p>
+          <ul>{preview.unidentifiableSamples.map((s) => <li key={s.path}><span className="muted">{s.path}</span> — {s.reason}</li>)}</ul>
+        </div>
+      )}
+      <ul>
+        {preview.groups.map((g, i) => {
+          const label = g.title ?? (g.tmdbId ? `TMDb ${g.tmdbId}` : "Unknown title");
+          return (
+            <li key={`${g.mediaType}|${g.rootFolder}|${g.tmdbId ?? label}|${g.year ?? ""}`} className="row spread">
+              <span>
+                <strong>{label}</strong>{g.year ? ` (${g.year})` : ""} <span className="muted">{g.mediaType === "Series" ? "Series" : "Movie"} · {g.fileCount} file(s) · {g.rootFolder}</span>
+                {g.tmdbId && <span className="muted"> · TMDb id in path</span>}
+                <br /><span className="muted">{g.samplePath}</span>
+                {g.error && <><br /><span className="error">{g.error}</span></>}
+              </span>
+              <select aria-label={`Match for ${label}`} value={choices[i] ?? ""} disabled={busy}
+                onChange={(e) => setChoices((c) => ({ ...c, [i]: e.target.value }))}>
+                <option value="">Skip</option>
+                {g.candidates.map((c) => (
+                  <option key={c.providerId} value={c.providerId}>{c.title}{c.year ? ` (${c.year})` : ""} — TMDb {c.providerId}</option>
+                ))}
+              </select>
+            </li>
+          );
+        })}
+      </ul>
+      <label className="inline" style={{ marginBottom: ".5rem" }}>
+        <input type="checkbox" checked={monitored} onChange={(e) => setMonitored(e.target.checked)} />
+        {" "}Monitor created entries
+      </label>
+      <div className="row">
+        <button className="primary" disabled={busy || selected === 0} onClick={apply}>
+          Create {selected} catalog entr{selected === 1 ? "y" : "ies"}
+        </button>
+        <button className="small" disabled={busy} onClick={load}>Reload groups</button>
+      </div>
+      {error && <p className="error">{error}</p>}
+      {result && (
+        <div>
+          <p className={result.failed > 0 ? "error" : "ok"}>
+            Added {result.added}, already in the catalog {result.existing}, failed {result.failed}.
+          </p>
+          {result.failures.length > 0 && (
+            <ul>{result.failures.map((f, i) => <li key={i} className="muted">{f.mediaType} TMDb {f.providerId}: {f.reason}</li>)}</ul>
+          )}
+          <p className="muted">Catalog entries only — no files were touched. The scan preview below has been refreshed; apply it to link the files.</p>
+          <button className="primary" disabled={busy} onClick={onRescan}>Run scan preview again</button>
+        </div>
+      )}
     </div>
   );
 }

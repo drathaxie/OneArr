@@ -3,8 +3,12 @@ import { api, getToken, setToken, type SettingsData } from "./api";
 import { Dashboard, Movies, Series, Wanted, Activity, Settings, Migration } from "./pages";
 import { useLoad } from "./common";
 import type { CommandNavigate } from "./command-center";
+import { Calendar } from "./calendar";
+import { ListImport } from "./lists";
+import { Duplicates } from "./duplicates";
+import { Reencoder } from "./reencoder";
 
-type Page = "dashboard" | "movies" | "series" | "wanted" | "activity" | "settings" | "migration";
+type Page = "dashboard" | "movies" | "series" | "wanted" | "calendar" | "activity" | "duplicates" | "reencoder" | "settings" | "migration";
 
 // Archive index: numbered groups, counts in mono on the right. Counts come from
 // the real dashboard endpoint and are only rendered once loaded — never a
@@ -17,11 +21,14 @@ const NAV_GROUPS: { num: string; heading: string; items: { id: Page; label: stri
   ] },
   { num: "02", heading: "Operations", items: [
     { id: "wanted", label: "Wanted", count: (d) => (d.wantedMovies ?? 0) + (d.wantedEpisodes ?? 0) },
+    { id: "calendar", label: "Calendar" },
     { id: "activity", label: "Activity" },
+    { id: "duplicates", label: "Duplicates" },
+    { id: "reencoder", label: "Re-encoder" },
   ] },
   { num: "03", heading: "System", items: [
     { id: "settings", label: "Settings" },
-    { id: "migration", label: "Migration Preview" },
+    { id: "migration", label: "Import & Migration" },
   ] },
 ];
 
@@ -92,9 +99,12 @@ export function App() {
         {page === "movies" && <Movies onNavigate={navigate} />}
         {page === "series" && <Series onNavigate={navigate} />}
         {page === "wanted" && <Wanted />}
+        {page === "calendar" && <Calendar />}
         {page === "activity" && <Activity initialTab={activityTab} />}
+        {page === "duplicates" && <Duplicates />}
+        {page === "reencoder" && <Reencoder />}
         {page === "settings" && <Settings initialSection={settingsSection} />}
-        {page === "migration" && <Migration />}
+        {page === "migration" && <><Migration /><ListImport /></>}
       </main>
     </div>
   );

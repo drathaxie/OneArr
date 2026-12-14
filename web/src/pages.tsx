@@ -471,6 +471,12 @@ function MediaDetail({ mediaId, profiles, onBack }: { mediaId: number; profiles:
         <div style={{ minWidth: 0 }}>
           <h2>{data.title} {data.year ? `(${data.year})` : ""}</h2>
           <p>{data.overview || <span className="muted">No overview available.</span>}</p>
+          {!isSeries && (data.theatricalReleaseDate || data.digitalReleaseDate || data.physicalReleaseDate) && (
+            <p className="muted">
+              {[data.theatricalReleaseDate && `In cinemas ${data.theatricalReleaseDate}`, data.digitalReleaseDate && `digital ${data.digitalReleaseDate}`, data.physicalReleaseDate && `disc ${data.physicalReleaseDate}`].filter(Boolean).join(" · ")}
+              {data.releasedForSearch === false && " · automatic search waits for the digital or disc release"}
+            </p>)}
+          {data.alternateTitles && data.alternateTitles.length > 0 && <p className="muted">Also matched as: {data.alternateTitles.join(", ")}</p>}
           <div className="row">
             <span className={detailStatus.badgeClass}>{detailStatus.badge}</span>
             {data.monitored && <span className="badge">Monitored</span>}
@@ -487,6 +493,8 @@ function MediaDetail({ mediaId, profiles, onBack }: { mediaId: number; profiles:
           <p className="muted">Root folder: <code>{data.rootFolder}</code>{data.legacyPath ? <> · imported from <code>{data.legacyPath}</code> ({data.legacySource})</> : ""}</p>
           <div className="row">
             <button className="small" onClick={() => patch({ monitored: !data.monitored })}>{data.monitored ? "Unmonitor" : "Monitor"}</button>
+            {isSeries && <label className="inline" title="Anime releases are numbered across the whole series (Show - 1120) instead of S01E01. Searches and matching then use that number.">
+              <input type="checkbox" checked={!!data.isAnime} onChange={(e) => patch({ isAnime: e.target.checked })} /> anime numbering</label>}
             <button className="small" onClick={() => setShowFixMatch(!showFixMatch)}>Fix match</button>
             <button className="small" onClick={refreshMetadata} title="Update the title and episode list from TMDb. Files and links are kept.">Refresh metadata</button>
             <button className="small" onClick={() => setShowReleases(!showReleases)}>{showReleases ? "Hide releases" : "Search releases"}</button>
@@ -517,7 +525,7 @@ function MediaDetail({ mediaId, profiles, onBack }: { mediaId: number; profiles:
         return (
           <div key={s.seasonNumber} className="card">
             <div className="row spread">
-              <button className="series-season-toggle" aria-expanded={!isCollapsed} onClick={() => toggleCollapsed(s.seasonNumber)}>{isCollapsed ? "▸" : "▾"} Season {s.seasonNumber}</button>
+              <button className="series-season-toggle" aria-expanded={!isCollapsed} onClick={() => toggleCollapsed(s.seasonNumber)}>{isCollapsed ? "▸" : "▾"} {s.seasonNumber === 0 ? "Specials" : `Season ${s.seasonNumber}`}</button>
               <div className="row">
                 <span className="badge">{s.monitored ? "Monitored" : "Unmonitored"}</span>
                 <span className="muted">{s.hasFileCount}/{s.episodeCount} have files · {s.wantedCount} wanted</span>
@@ -1069,6 +1077,8 @@ function fileNameOf(path: string): string {
   return parts[parts.length - 1] || path;
 }
 
+interface BlocklistItem { id: number; releaseTitle: string; reason: string; createdAt: string; }
+
 // Activity: Queue, History, and Problems tabs over the same download jobs. Speed and ETA are
 // only ever shown when the client reported them; a dash means unknown, never an invented value.
 // Previewing an import never writes anything; applying one requires the preview id plus an
@@ -1081,7 +1091,8 @@ export function Activity({ initialTab }: { initialTab?: "queue" | "history" | "p
   const { data: history, reload: reloadHistory } = useLoad<HistoryEntry[]>("/api/activity/history");
   const { data: problems, reload: reloadProblems } = useLoad<Problem[]>("/api/activity/problems");
   const { data: imports } = useLoad<any[]>("/api/imports");
-  const [tab, setTab] = useState<"queue" | "history" | "problems">(initialTab ?? "queue");
+  const { data: blocklist, reload: reloadBlocklist } = useLoad<BlocklistItem[]>("/api/blocklist");
+  const [tab, setTab] = useState<"queue" | "history" | "problems" | "blocklist">(initialTab ?? "queue");
   const [message, setMessage] = useState<string | null>(null);
   const [previewJobId, setPreviewJobId] = useState<number | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -1093,10 +1104,16 @@ export function Activity({ initialTab }: { initialTab?: "queue" | "history" | "p
     try {
       const res = await api<any>("POST", path, body);
       setMessage(res?.message ?? `${label} finished`);
-      reload(); reloadHistory(); reloadProblems();
+      reload(); reloadHistory(); reloadProblems(); reloadBlocklist();
     } catch (e) {
       setMessage((e as Error).message);
     }
+  }
+
+  async function unblock(id: number) {
+    if (!confirm("Remove this release from the blocklist? It may then be grabbed again.")) return;
+    try { await api("DELETE", `/api/blocklist/${id}`); setMessage("Removed from blocklist"); reloadBlocklist(); }
+    catch (e) { setMessage((e as Error).message); }
   }
 
   async function openPreview(jobId: number) {
@@ -1162,7 +1179,23 @@ export function Activity({ initialTab }: { initialTab?: "queue" | "history" | "p
         <button className={tab === "queue" ? "primary" : ""} onClick={() => setTab("queue")}>Queue</button>
         <button className={tab === "history" ? "primary" : ""} onClick={() => setTab("history")}>History</button>
         <button className={tab === "problems" ? "primary" : ""} onClick={() => setTab("problems")}>Problems{problems && problems.length > 0 ? ` (${problems.length})` : ""}</button>
+        <button className={tab === "blocklist" ? "primary" : ""} onClick={() => setTab("blocklist")}>Blocklist{blocklist && blocklist.length > 0 ? ` (${blocklist.length})` : ""}</button>
       </div>
+      {tab === "blocklist" && (
+        <div className="card table-wrap">
+          {blocklist && blocklist.length === 0 && <p className="muted">Nothing is blocklisted. Use Blocklist on a download that is broken or wrong, and OneArr will look for another release.</p>}
+          {blocklist && blocklist.length > 0 && (
+            <table><thead><tr><th>Release</th><th>Reason</th><th>When</th><th></th></tr></thead><tbody>
+              {blocklist.map((b) => (
+                <tr key={b.id}>
+                  <td className="mono">{b.releaseTitle}</td>
+                  <td>{b.reason}</td>
+                  <td className="muted">{new Date(b.createdAt).toLocaleString()}</td>
+                  <td><button className="small" onClick={() => unblock(b.id)}>Remove</button></td>
+                </tr>))}
+            </tbody></table>)}
+        </div>
+      )}
       <ErrorLine message={error ?? message} />
       {unreachable.length > 0 && tab !== "problems" && (
         <p className="error">Download client unreachable: {unreachable.map((c) => c.name).join(", ")}. Jobs on those clients are left untouched, not marked missing. See Problems.</p>
@@ -1190,6 +1223,7 @@ export function Activity({ initialTab }: { initialTab?: "queue" | "history" | "p
                       <div className="row">
                         {j.importReady && <button className="small primary" onClick={() => openPreview(j.id)}>Preview import</button>}
                         {j.status === "Failed" && j.importFailed && <button className="small" onClick={() => run("Retry import", `/api/queue/${j.id}/retry-import`, undefined, "Retry this failed import? It imports again without deleting anything.")}>Retry import</button>}
+                        {j.status !== "Imported" && !(j.error ?? "").startsWith("Blocklisted") && <button className="small" onClick={() => run("Blocklist", `/api/queue/${j.id}/blocklist`, { reason: "Blocklisted by you" }, "Blocklist this release? OneArr stops tracking it and searches for a different release. The torrent stays in your download client: remove it there yourself if you want.")}>Blocklist</button>}
                         {j.status === "Missing" && <button className="small" onClick={() => run("Clear missing", `/api/queue/${j.id}/clear-missing`, undefined, "Clear this missing download? It only changes OneArr's record to Failed so the item can be searched or grabbed again. No torrent or file is touched.")}>Clear missing</button>}
                       </div>
                     </td>

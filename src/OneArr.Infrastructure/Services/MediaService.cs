@@ -36,6 +36,19 @@ public sealed class MediaService
         _airTimes = airTimes;
     }
 
+    /// <summary>Alternate titles and movie release dates. A provider that returns none leaves the stored values alone.</summary>
+    private static void ApplyNamesAndDates(MediaItem item, MetadataDetails details)
+    {
+        if (details.AlternateTitles is { } names)
+            item.AlternateTitles = names.Count == 0 ? null : string.Join('\n', names.Select(n => n.Replace('\n', ' ').Replace('\r', ' ')));
+        if (details.MovieReleases is { } dates)
+        {
+            item.TheatricalReleaseDate = dates.Theatrical;
+            item.DigitalReleaseDate = dates.Digital;
+            item.PhysicalReleaseDate = dates.Physical;
+        }
+    }
+
     /// <summary>
     /// Exact air times for a series, keyed by (season, episode). Null when there is no provider, the show is unknown there, or
     /// the lookup failed: air times are an improvement over dates, never a reason for an add or refresh to fail.
@@ -105,6 +118,7 @@ public sealed class MediaService
             MetadataRefreshedUtc = _time.GetUtcNow(),
             TvmazeId = showId,
         };
+        ApplyNamesAndDates(item, details);
         write.MediaItems.Add(item);
         try
         {
@@ -147,6 +161,7 @@ public sealed class MediaService
             }
             await write.SaveChangesAsync(ct);
         }
+        await NumberAbsoluteAsync(write, item.Id, ct);
         await tx.CommitAsync(ct);
         return new AddMediaResult(item, Created: true);
     }
@@ -190,7 +205,20 @@ public sealed class MediaService
     }
 
     /// <summary>Changing RootFolder only affects where future downloads go. It never moves or re-checks files already on disk.</summary>
-    public async Task<bool> UpdateAsync(int id, bool? monitored, int? qualityProfileId, string? rootFolder, CancellationToken ct)
+    /// <summary>
+    /// Absolute numbers: every regular episode in season, episode order, starting at 1. Specials get none. Derived from the
+    /// episode list, so it is recomputed whenever the list changes.
+    /// </summary>
+    private static async Task NumberAbsoluteAsync(OneArrDbContext db, int mediaItemId, CancellationToken ct)
+    {
+        var episodes = await db.Episodes.Where(e => e.MediaItemId == mediaItemId).ToListAsync(ct);
+        var n = 0;
+        foreach (var e in episodes.OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber))
+            e.AbsoluteNumber = e.SeasonNumber == 0 ? null : ++n;
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<bool> UpdateAsync(int id, bool? monitored, int? qualityProfileId, string? rootFolder, CancellationToken ct, bool? isAnime = null)
     {
         await using var db = await _db.CreateDbContextAsync(ct);
         var item = await db.MediaItems.FindAsync([id], ct);
@@ -205,6 +233,12 @@ public sealed class MediaService
         {
             ValidateRoot(rootFolder);
             item.RootFolder = rootFolder.Trim();
+        }
+        if (isAnime is bool anime)
+        {
+            if (item.MediaType != MediaType.Series) throw new ArgumentException("Only a series can be marked as anime");
+            item.IsAnime = anime;
+            await NumberAbsoluteAsync(db, item.Id, ct);
         }
         await db.SaveChangesAsync(ct);
         return true;
@@ -365,6 +399,7 @@ public sealed class MediaService
         item.Year = details.Year;
         item.Overview = details.Overview;
         item.PosterPath = details.PosterPath;
+        ApplyNamesAndDates(item, details);
         item.LibraryReviewedUtc = null;
         item.MetadataRefreshedUtc = _time.GetUtcNow();
         // Presence was established for the old identity. A library scan must verify it for the new match.
@@ -386,6 +421,7 @@ public sealed class MediaService
         }
 
         await write.SaveChangesAsync(ct);
+        await NumberAbsoluteAsync(write, item.Id, ct);
         await tx.CommitAsync(ct);
         return new RematchResult(item.Id, details.Title, details.Year, sync.EpisodesUpdated, sync.EpisodesAdded, sync.EpisodesUnmonitored, links.Count);
     }
@@ -434,7 +470,10 @@ public sealed class MediaService
                         Monitored = season.SeasonNumber != 0 && item.Monitored,
                     });
                     episodesAdded++;
-                    if (e.AirDate is not DateOnly aired || aired < today.AddDays(-RecentAirDays)) mayBeOnDisk = true;
+                    // Only an episode that could be grabbed and could already exist reopens the review: monitored, with a known
+                    // air date before the recent window. Specials (unmonitored) and undated future episodes cannot be either.
+                    if (season.SeasonNumber != 0 && item.Monitored && e.AirDate is DateOnly aired && aired < today.AddDays(-RecentAirDays))
+                        mayBeOnDisk = true;
                 }
                 else
                 {
@@ -486,6 +525,7 @@ public sealed class MediaService
         item.Year = details.Year;
         item.Overview = details.Overview;
         item.PosterPath = details.PosterPath;
+        ApplyNamesAndDates(item, details);
         item.MetadataRefreshedUtc = _time.GetUtcNow();
         item.TvmazeId = showId;
 
@@ -500,6 +540,7 @@ public sealed class MediaService
         if (sync.AddedEpisodesMayBeOnDisk) item.LibraryReviewedUtc = null;
 
         await write.SaveChangesAsync(ct);
+        await NumberAbsoluteAsync(write, item.Id, ct);
         await tx.CommitAsync(ct);
         return new RefreshResult(item.Id, details.Title, details.Year, sync.SeasonsAdded, sync.EpisodesAdded, sync.EpisodesUpdated,
             sync.EpisodesUnmonitored, NeedsLibraryScan: sync.AddedEpisodesMayBeOnDisk);
@@ -518,7 +559,8 @@ public sealed class MediaService
         {
             // SQLite stores DateTimeOffset as text and cannot compare it in SQL, so the small id/date list is filtered here.
             var series = await db.MediaItems.AsNoTracking()
-                .Where(m => m.MediaType == MediaType.Series && m.Monitored && m.Provider == "tmdb")
+                // Movies too: their release dates and alternate titles come from the same refresh.
+                .Where(m => m.Monitored && m.Provider == "tmdb")
                 .Select(m => new { m.Id, m.MetadataRefreshedUtc }).ToListAsync(ct);
             due = series.Where(m => m.MetadataRefreshedUtc is null || now - m.MetadataRefreshedUtc.Value >= maxAge)
                 .OrderBy(m => m.MetadataRefreshedUtc ?? DateTimeOffset.MinValue).ThenBy(m => m.Id)
@@ -537,7 +579,7 @@ public sealed class MediaService
             }
             catch (ProviderNotConfiguredException)
             {
-                return "TMDb is not configured, so series episode lists were not refreshed";
+                return "TMDb is not configured, so metadata was not refreshed";
             }
             catch (Exception ex) when (ex is ExternalServiceException or ArgumentException or KeyNotFoundException)
             {
@@ -546,7 +588,7 @@ public sealed class MediaService
                 await db.MediaItems.Where(m => m.Id == id).ExecuteUpdateAsync(s => s.SetProperty(m => m.MetadataRefreshedUtc, now), ct);
             }
         }
-        return $"Refreshed {refreshed} series ({added} new episode(s)), {failed} failed";
+        return $"Refreshed {refreshed} item(s) ({added} new episode(s)), {failed} failed";
     }
 
     public async Task<bool> DeleteAsync(int id, CancellationToken ct)

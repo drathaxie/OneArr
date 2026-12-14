@@ -17,7 +17,7 @@ public static class ApiEndpoints
 {
     public sealed record SetupRequest(string Password);
     public sealed record AddMediaBody(string Type, string ProviderId, int QualityProfileId, string? RootFolder, bool Monitored, List<int>? Seasons, bool? AllSeasons);
-    public sealed record PatchMediaBody(bool? Monitored, int? QualityProfileId, string? RootFolder);
+    public sealed record PatchMediaBody(bool? Monitored, int? QualityProfileId, string? RootFolder, bool? IsAnime = null);
     public sealed record RematchBody(string? ProviderId);
     public sealed record DismissProblemBody(string? Key);
     public sealed record SearchBody(int MediaItemId, int? EpisodeId, bool SeasonPackOnly = false);
@@ -28,8 +28,16 @@ public static class ApiEndpoints
         string? TrackerId = null, Dictionary<string, string>? TrackerSettings = null, string? Protocol = null, bool? RssSync = null);
     public sealed record ClientBody(string Name, string BaseUrl, string Username, string? Password, string? MovieCategory, string? TvCategory, bool Enabled);
     public sealed record DownloadPathPreviewBody(string RemotePrefix, string LocalPrefix, string ReportedPath);
-    public sealed record SettingsBody(string? TmdbApiKey, bool? DryRunImport, string? TorrentRoot, string? MediaRoot, bool? AutomaticGrabbing = null, string? DefaultMovieRoot = null, string? DefaultSeriesRoot = null, int? DefaultMovieProfileId = null, int? DefaultSeriesProfileId = null, bool? RenameOnImport = null, string? MovieNamingTemplate = null, string? SeriesNamingTemplate = null, bool? AutomaticImport = null);
-    public sealed record ProfileBody(string Name, int MinResolution, int CutoffResolution, bool AllowWebSources);
+    public sealed record SettingsBody(string? TmdbApiKey, bool? DryRunImport, string? TorrentRoot, string? MediaRoot, bool? AutomaticGrabbing = null, string? DefaultMovieRoot = null, string? DefaultSeriesRoot = null, int? DefaultMovieProfileId = null, int? DefaultSeriesProfileId = null, bool? RenameOnImport = null, string? MovieNamingTemplate = null, string? SeriesNamingTemplate = null, bool? AutomaticImport = null, string? RecycleBin = null,
+        string? NotifyWebhook = null, bool? NotifyOnGrab = null, bool? NotifyOnImport = null, bool? NotifyOnFailure = null);
+    public sealed record BlocklistBody(string? Reason);
+    public sealed record IgnoreBody(List<string>? Paths);
+    public sealed record ListPreviewBody(string Source, string Value);
+    public sealed record ListAddBody(List<ListAddItem>? Items, bool Monitored = true);
+    // The newer fields are optional: null keeps the stored value on PUT and the default on POST, so older clients still work.
+    public sealed record ProfileBody(string Name, int MinResolution, int CutoffResolution, bool AllowWebSources,
+        string? AllowedSources = null, int? MinSizeMb = null, int? MaxSizeMb = null,
+        string? MustContain = null, string? MustNotContain = null, string? PreferredWords = null, bool? UpgradesAllowed = null);
     public sealed record NamingPreviewBody(string Kind, string Template, string Title, string OriginalFile, int? Year = null, int? Season = null, int? Episode = null, string? EpisodeTitle = null, string? Quality = null, string? ReleaseGroup = null);
     public sealed record MigrationPreviewBody(string Kind, string BaseUrl, string ApiKey);
     public sealed record MigrationImportBody(List<MigrationSelection> Items, int QualityProfileId, string RootFolder);
@@ -39,6 +47,8 @@ public static class ApiEndpoints
     public sealed record MonitoringSyncPreview(List<MonitoringChange> Changes, List<string> UnmatchedTitles, int SkippedNoTmdb, int ItemsChecked, List<string> EpisodesUnknownTitles);
     public sealed record MonitoringSyncBody(string Kind, string BaseUrl, string ApiKey, bool? Apply = null, MonitoringSyncPreview? Preview = null);
     public sealed record LibraryRootBody(string Type, string Path, string? Label);
+    public sealed record UnmatchedSelectionBody(string Type, string ProviderId, string RootFolder, string? SamplePath = null);
+    public sealed record UnmatchedApplyBody(List<UnmatchedSelectionBody>? Selections, bool Monitored = true);
     public sealed record PathMappingBody(string Type, string SourcePrefix, string TargetPrefix);
     public sealed record ApplyBody(List<string>? ExcludePaths, bool? AcknowledgeUnmatched);
     public sealed record BulkRootBody(string MediaType, string? FromRootFolder, string ToRootFolder, List<int>? Ids);
@@ -54,6 +64,12 @@ public static class ApiEndpoints
     {
         var api = app.MapGroup("/api");
         var tokens = app.Services.GetRequiredService<TokenService>();
+        DiagnosticsEndpoints.Map(api);
+        BackupEndpoints.Map(api);
+        CalendarEndpoints.Map(api);
+        ProbeEndpoints.Map(api);
+        DuplicateEndpoints.Map(api);
+        ReencoderEndpoints.Map(api);
 
         api.MapGet("/auth/status", async (IDbContextFactory<OneArrDbContext> db, HttpContext ctx) =>
         {
@@ -119,6 +135,7 @@ public static class ApiEndpoints
                 CutoffResolution = body.CutoffResolution,
                 AllowWebSources = body.AllowWebSources
             };
+            ApplyProfileExtras(profile, body);
             c.QualityProfiles.Add(profile);
             await c.SaveChangesAsync(ct);
             return Results.Created($"/api/quality-profiles/{profile.Id}", profile);
@@ -136,6 +153,7 @@ public static class ApiEndpoints
             profile.MinResolution = body.MinResolution;
             profile.CutoffResolution = body.CutoffResolution;
             profile.AllowWebSources = body.AllowWebSources;
+            ApplyProfileExtras(profile, body);
             await c.SaveChangesAsync(ct);
             return Results.Ok(profile);
         });
@@ -244,7 +262,7 @@ public static class ApiEndpoints
         });
 
         api.MapPatch("/media/{id:int}", async (int id, PatchMediaBody body, MediaService media, CancellationToken ct) =>
-            await media.UpdateAsync(id, body.Monitored, body.QualityProfileId, body.RootFolder, ct) ? Results.NoContent() : Results.NotFound());
+            await media.UpdateAsync(id, body.Monitored, body.QualityProfileId, body.RootFolder, ct, body.IsAnime) ? Results.NoContent() : Results.NotFound());
 
         api.MapPatch("/media/{id:int}/seasons/{season:int}", async (int id, int season, PatchMediaBody body, MediaService media, CancellationToken ct) =>
             body.Monitored is bool m && await media.UpdateSeasonMonitoredAsync(id, season, m, ct) ? Results.NoContent() : Results.NotFound());
@@ -279,6 +297,9 @@ public static class ApiEndpoints
                 item.Id, item.ProviderId, item.MediaType, item.Title, item.Year, item.Overview, item.PosterPath, item.Monitored,
                 item.QualityProfileId, item.RootFolder, item.HasFile, item.LegacyPath, item.LegacySource,
                 availability = seriesAvailability,
+                item.TheatricalReleaseDate, item.DigitalReleaseDate, item.PhysicalReleaseDate, item.IsAnime,
+                releasedForSearch = item.MediaType != MediaType.Movie || MediaItem.MovieAvailable(item.TheatricalReleaseDate, item.DigitalReleaseDate, item.PhysicalReleaseDate, today),
+                alternateTitles = item.AlternateTitleList(),
                 availableEpisodes = item.MediaType == MediaType.Series ? availableEpisodes : (int?)null,
                 applicableEpisodes = item.MediaType == MediaType.Series ? applicableEpisodes.Count : (int?)null,
                 seasons = item.Seasons.OrderBy(s => s.SeasonNumber).Select(s => new
@@ -837,6 +858,38 @@ public static class ApiEndpoints
             return Results.Ok(new { message = "Missing download cleared; the item can be searched or grabbed again" });
         });
 
+        // Lists: preview is read-only; add creates only the chosen titles. Nothing is added on a schedule.
+        api.MapPost("/lists/preview", async (ListPreviewBody body, ListImportService lists, CancellationToken ct) =>
+            Results.Ok(await lists.PreviewAsync(body.Source, body.Value ?? "", ct)));
+        api.MapPost("/lists/add", async (ListAddBody body, ListImportService lists, CancellationToken ct) =>
+            Results.Ok(await lists.AddAsync(body.Items ?? [], body.Monitored, ct)));
+
+        api.MapPost("/notifications/test", async (NotificationService notify, SettingsStore settings, CancellationToken ct) =>
+        {
+            var hook = await settings.GetAsync(SettingKeys.NotifyWebhook, ct);
+            if (string.IsNullOrWhiteSpace(hook)) return Results.BadRequest(new { error = "Save a webhook URL first" });
+            try
+            {
+                await notify.SendAsync(hook, new Notification("test", "OneArr test notification", "Notifications are working."), ct);
+                return Results.Ok(new { message = "Test notification sent" });
+            }
+            catch (Exception ex) when (ex is ExternalServiceException or HttpRequestException or TaskCanceledException)
+            {
+                return Results.BadRequest(new { error = "Could not send: " + OutboundHttp.Redact(ex.Message) });
+            }
+        });
+
+        // Blocklist: never touches the torrent or any file; only OneArr's record and future searches.
+        api.MapPost("/queue/{id:int}/blocklist", async (int id, BlocklistBody? body, BlocklistService blocklist, CancellationToken ct) =>
+        {
+            try { return Results.Ok(await blocklist.BlocklistJobAsync(id, body?.Reason ?? "", ct)); }
+            catch (KeyNotFoundException) { return Results.NotFound(); }
+            catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+        });
+        api.MapGet("/blocklist", async (BlocklistService blocklist, CancellationToken ct) => Results.Ok(await blocklist.ListAsync(ct)));
+        api.MapDelete("/blocklist/{id:int}", async (int id, BlocklistService blocklist, CancellationToken ct) =>
+            await blocklist.RemoveAsync(id, ct) ? Results.NoContent() : Results.NotFound());
+
         api.MapPost("/queue/sync", async (DownloadService downloads, JobRunner runner, CancellationToken ct) =>
         {
             var ran = await runner.TryRunAsync("queue-sync", async t => $"Updated {await downloads.SyncQueueAsync(t)} job(s)", ct);
@@ -993,6 +1046,39 @@ public static class ApiEndpoints
         });
 
         // Read-only preview. It stores the reviewed result and changes no media rows or files.
+        // Ignore list: files or folders the scan skips. Only OneArr's record; nothing on disk changes.
+        api.MapGet("/library/ignores", async (IDbContextFactory<OneArrDbContext> db, CancellationToken ct) =>
+        {
+            await using var c = await db.CreateDbContextAsync(ct);
+            return Results.Ok(await c.LibraryIgnores.AsNoTracking().OrderBy(i => i.Path).ToListAsync(ct));
+        });
+        api.MapPost("/library/ignores", async (IgnoreBody body, IDbContextFactory<OneArrDbContext> db, CancellationToken ct) =>
+        {
+            if (body.Paths is not { Count: > 0 and <= 2000 }) throw new ArgumentException("Give between 1 and 2000 paths to ignore");
+            await using var c = await db.CreateDbContextAsync(ct);
+            var windows = OperatingSystem.IsWindows();
+            var roots = await c.LibraryRoots.AsNoTracking().Select(r => r.Path).ToListAsync(ct);
+            var existing = (await c.LibraryIgnores.Select(i => i.PathKey).ToListAsync(ct)).ToHashSet();
+            var added = 0;
+            foreach (var raw in body.Paths.Select(p => p.Trim()).Distinct())
+            {
+                var key = LibraryPaths.Key(raw, windows);
+                // Only paths inside a library folder: the list is for library files, not arbitrary disk locations.
+                if (!roots.Any(r => LibraryPaths.IsWithin(key, LibraryPaths.Key(r, windows), windows)))
+                    throw new ArgumentException($"'{raw}' is not inside a library folder");
+                if (!existing.Add(key)) continue;
+                c.LibraryIgnores.Add(new LibraryIgnore { Path = raw, PathKey = key, CreatedAt = DateTimeOffset.UtcNow });
+                added++;
+            }
+            await c.SaveChangesAsync(ct);
+            return Results.Ok(new { added, message = $"Ignoring {added} path(s). Run a new scan preview to see the result." });
+        });
+        api.MapDelete("/library/ignores/{id:int}", async (int id, IDbContextFactory<OneArrDbContext> db, CancellationToken ct) =>
+        {
+            await using var c = await db.CreateDbContextAsync(ct);
+            return await c.LibraryIgnores.Where(i => i.Id == id).ExecuteDeleteAsync(ct) > 0 ? Results.NoContent() : Results.NotFound();
+        });
+
         api.MapPost("/library/preview", async (LibraryReconciler library, CancellationToken ct) => Results.Ok(await library.PreviewAsync(ct)));
 
         api.MapPost("/library/plans/{id:int}/apply", async (int id, ApplyBody? body, LibraryReconciler library, CancellationToken ct) =>
@@ -1009,6 +1095,23 @@ public static class ApiEndpoints
             {
                 return Results.Conflict(new { error = ex.Message });
             }
+        });
+
+        // Bulk catalog creation from unmatched files (fresh install, empty catalog). Preview groups
+        // every unmatched file by parsed title and searches TMDb; it writes nothing. Apply creates
+        // the chosen catalog entries only — no file is touched and nothing links until the operator
+        // runs a scan preview and apply afterwards.
+        api.MapPost("/library/unmatched/preview", async (UnmatchedCatalogService unmatched, CancellationToken ct) =>
+            Results.Ok(await unmatched.PreviewAsync(ct)));
+
+        api.MapPost("/library/unmatched/apply", async (UnmatchedApplyBody body, UnmatchedCatalogService unmatched, CancellationToken ct) =>
+        {
+            if (body.Selections is not { Count: > 0 })
+                throw new ArgumentException("Choose at least one title to create");
+            var selections = body.Selections
+                .Select(s => new UnmatchedSelection(ParseType(s.Type), s.ProviderId, s.RootFolder, s.SamplePath))
+                .ToList();
+            return Results.Ok(await unmatched.ApplyAsync(selections, body.Monitored, ct));
         });
 
         api.MapPost("/automation/wanted-search", async (WantedSearchService search, JobRunner runner, CancellationToken ct) =>
@@ -1059,6 +1162,12 @@ public static class ApiEndpoints
                 seriesNamingTemplate = await settings.GetAsync(SettingKeys.SeriesNamingTemplate, ct) ?? MediaNaming.EpisodeTemplate,
                 torrentRoot = await settings.GetAsync(SettingKeys.TorrentRoot, ct),
                 mediaRoot = await settings.GetAsync(SettingKeys.MediaRoot, ct),
+                recycleBin = await settings.GetAsync(SettingKeys.RecycleBin, ct),
+                // The webhook URL holds its own token, so only whether one is set (and its host) is returned.
+                notifyWebhookHost = Uri.TryCreate(await settings.GetAsync(SettingKeys.NotifyWebhook, ct), UriKind.Absolute, out var hook) ? hook.Host : null,
+                notifyOnGrab = await settings.GetBoolAsync(SettingKeys.NotifyOnGrab, true, ct),
+                notifyOnImport = await settings.GetBoolAsync(SettingKeys.NotifyOnImport, true, ct),
+                notifyOnFailure = await settings.GetBoolAsync(SettingKeys.NotifyOnFailure, true, ct),
                 automaticGrabbing = await settings.GetBoolAsync(SettingKeys.AutomaticGrab, false, ct),
                 automaticImport = await settings.GetBoolAsync(SettingKeys.AutomaticImport, false, ct),
                 defaultMovieRoot = await settings.GetAsync(SettingKeys.DefaultMovieRoot, ct),
@@ -1102,6 +1211,14 @@ public static class ApiEndpoints
             }
             if (body.TorrentRoot is not null) values[SettingKeys.TorrentRoot] = RequireAbsolute(body.TorrentRoot);
             if (body.MediaRoot is not null) values[SettingKeys.MediaRoot] = RequireAbsolute(body.MediaRoot);
+            // Webhook: null keeps the stored one (it is never sent to the browser), empty removes it.
+            if (body.NotifyWebhook is not null)
+                values[SettingKeys.NotifyWebhook] = string.IsNullOrWhiteSpace(body.NotifyWebhook) ? null : UrlGuard.RequireServiceUrl(body.NotifyWebhook).ToString();
+            if (body.NotifyOnGrab is bool ng) values[SettingKeys.NotifyOnGrab] = ng.ToString();
+            if (body.NotifyOnImport is bool ni) values[SettingKeys.NotifyOnImport] = ni.ToString();
+            if (body.NotifyOnFailure is bool nf) values[SettingKeys.NotifyOnFailure] = nf.ToString();
+            // Empty clears the recycle bin, which switches upgrades off.
+            if (body.RecycleBin is not null) values[SettingKeys.RecycleBin] = string.IsNullOrWhiteSpace(body.RecycleBin) ? null : RequireAbsolute(body.RecycleBin);
             if (body.AutomaticGrabbing is bool auto) values[SettingKeys.AutomaticGrab] = auto.ToString();
             if (body.AutomaticImport is bool autoImport) values[SettingKeys.AutomaticImport] = autoImport.ToString();
             if (body.DefaultMovieRoot is not null) values[SettingKeys.DefaultMovieRoot] = string.IsNullOrWhiteSpace(body.DefaultMovieRoot) ? null : RequireAbsolute(body.DefaultMovieRoot);
@@ -1668,7 +1785,7 @@ public static class ApiEndpoints
             PublicRssClient.IsPublicRss(i.ApiKey) ? "RSS" :
             Uri.TryCreate(i.BaseUrl, UriKind.Absolute, out var nyaaUrl) && TorznabClient.IsDirectNyaa(nyaaUrl) ? "Nyaa RSS" : "Torznab",
         i.Enabled, i.MoviesEnabled, i.TvEnabled, i.Priority, i.RssSync,
-        rssSupported = !TrackerSecretBox.IsNative(i.ApiKey),
+        rssSupported = true,
         hasKey = i.ApiKey.Length > 0 && !PublicRssClient.IsPublicRss(i.ApiKey),
         healthStatus = !i.Enabled ? "Disabled" : h is null ? "Not tested" : h.LastStatus ?? "Not tested",
         lastTestedAt = h?.LastTestedAt,
@@ -1772,7 +1889,25 @@ public static class ApiEndpoints
             body.CutoffResolution is not (480 or 720 or 1080 or 2160) ||
             body.CutoffResolution < body.MinResolution)
             return "Resolutions must be 480, 720, 1080 or 2160, with cutoff >= minimum.";
+        if (body.MinSizeMb is < 0 || body.MaxSizeMb is < 0) return "Size limits cannot be negative.";
+        if (body.MinSizeMb is int lo && body.MaxSizeMb is int hi && hi > 0 && lo > hi) return "The minimum size is larger than the maximum.";
+        if (QualityProfile.Words(body.AllowedSources).FirstOrDefault(s => s.ToLowerInvariant() is not ("bluray" or "remux" or "webdl" or "webrip" or "hdtv")) is string bad)
+            return $"Unknown source '{bad}'. Use bluray, remux, webdl, webrip or hdtv.";
+        foreach (var words in new[] { body.MustContain, body.MustNotContain, body.PreferredWords })
+            if (words is { Length: > 500 }) return "Word lists must be under 500 characters.";
         return null;
+    }
+
+    private static void ApplyProfileExtras(QualityProfile profile, ProfileBody body)
+    {
+        static string? Clean(string? csv) => QualityProfile.Words(csv) is { Count: > 0 } w ? string.Join(", ", w.Distinct(StringComparer.OrdinalIgnoreCase)) : null;
+        if (body.AllowedSources is not null) profile.AllowedSources = Clean(body.AllowedSources?.ToLowerInvariant());
+        if (body.MinSizeMb is int min) profile.MinSizeMb = min;
+        if (body.MaxSizeMb is int max) profile.MaxSizeMb = max;
+        if (body.MustContain is not null) profile.MustContain = Clean(body.MustContain);
+        if (body.MustNotContain is not null) profile.MustNotContain = Clean(body.MustNotContain);
+        if (body.PreferredWords is not null) profile.PreferredWords = Clean(body.PreferredWords);
+        if (body.UpgradesAllowed is bool upgrades) profile.UpgradesAllowed = upgrades;
     }
 
     private static async Task<(bool Ok, string Detail)> TestPlainIndexerAsync(

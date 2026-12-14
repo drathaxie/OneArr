@@ -18,7 +18,16 @@ public interface IMetadataProvider
     Task<IReadOnlyList<MetadataSearchResult>> SearchAsync(MediaType type, string query, CancellationToken ct);
     Task<MetadataDetails> GetDetailsAsync(MediaType type, string providerId, CancellationToken ct);
     Task<IReadOnlyList<SeasonInfo>> GetSeasonsAsync(string providerId, CancellationToken ct);
+
+    /// <summary>The movies and series on a public TMDb list.</summary>
+    Task<IReadOnlyList<ListItem>> GetListAsync(string listId, CancellationToken ct) => throw new NotSupportedException("Lists are not supported by this metadata provider");
+
+    /// <summary>The TMDb entry for an IMDb id, or null.</summary>
+    Task<ListItem?> FindByImdbAsync(string imdbId, CancellationToken ct) => throw new NotSupportedException("IMDb lookup is not supported by this metadata provider");
 }
+
+/// <summary>One title from a list, identified by TMDb id.</summary>
+public sealed record ListItem(MediaType Type, string ProviderId, string Title, int? Year);
 
 /// <summary>An episode's exact first-air moment, for deciding when it has really aired.</summary>
 public sealed record EpisodeAirTime(int Season, int Episode, DateTimeOffset AirsUtc);
@@ -75,13 +84,17 @@ public interface ILegacyArrReader
 
 public sealed record MetadataSearchResult(string ProviderId, string Title, int? Year, string? Overview, string? PosterPath);
 
-public sealed record MetadataDetails(string ProviderId, string Title, int? Year, string? Overview, string? PosterPath, string? ImdbId, int? TvdbId, int SeasonCount);
+public sealed record MetadataDetails(string ProviderId, string Title, int? Year, string? Overview, string? PosterPath, string? ImdbId, int? TvdbId, int SeasonCount,
+    IReadOnlyList<string>? AlternateTitles = null, MovieReleaseDates? MovieReleases = null);
+
+/// <summary>Earliest release of each kind across countries.</summary>
+public sealed record MovieReleaseDates(DateOnly? Theatrical, DateOnly? Digital, DateOnly? Physical);
 
 public sealed record SeasonInfo(int SeasonNumber, IReadOnlyList<EpisodeInfo> Episodes);
 
 public sealed record EpisodeInfo(int EpisodeNumber, string ProviderId, string Title, DateOnly? AirDate);
 
-public sealed record ReleaseSearch(MediaType Type, string Title, int? Year, int? Season, int? Episode, string Category);
+public sealed record ReleaseSearch(MediaType Type, string Title, int? Year, int? Season, int? Episode, string Category, int? AbsoluteEpisode = null);
 
 public sealed record ReleaseCandidate(
     string Title,
@@ -102,7 +115,9 @@ public sealed record ParsedRelease(
     IReadOnlyList<int> Episodes,
     bool IsSeasonPack,
     bool IsCam,
-    bool IsUnsafeName);
+    bool IsUnsafeName,
+    int Revision = 1,
+    IReadOnlyList<int>? AbsoluteEpisodes = null);
 
 public sealed record ReleaseTarget(
     MediaType Type,
@@ -113,7 +128,12 @@ public sealed record ReleaseTarget(
     QualityProfile Profile,
     int? CurrentResolution,
     bool AlreadyHasFile,
-    IReadOnlySet<string> KnownInfoHashes);
+    IReadOnlySet<string> KnownInfoHashes,
+    IReadOnlyList<string>? Aliases = null,
+    IReadOnlySet<string>? Blocklisted = null,
+    string? CurrentSource = null,
+    int CurrentRevision = 1,
+    int? AbsoluteEpisode = null);
 
 public sealed record ReleaseDecision(
     ReleaseCandidate Candidate,

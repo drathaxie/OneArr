@@ -4,12 +4,16 @@ import { TrackerCatalog } from "./tracker-catalog";
 import { ErrorLine, useLoad } from "./common";
 import { LibraryPanel, RootFolderTool } from "./library";
 import { Migration } from "./migration";
+import { LogsSection } from "./logs";
+import { BackupSection } from "./backup";
+import { ProbingSection } from "./probing";
+import { ReencoderSettingsSection } from "./reencoder";
 
 // Settings, reorganised Sonarr/Radarr-style: an overview, a persistent sidebar with expandable
 // categories, and one section at a time. Only features OneArr actually supports are shown — nothing
 // here is decorative, and nothing implies an unimplemented Sonarr feature.
 
-type SectionId = "overview" | "media" | "profiles" | "indexers" | "clients" | "metadata" | "automation" | "migration" | "general" | "ui";
+type SectionId = "overview" | "media" | "profiles" | "indexers" | "clients" | "metadata" | "automation" | "migration" | "backup" | "probing" | "reencoder" | "general" | "logs" | "ui";
 
 interface Subsection { id: string; label: string; advanced?: boolean }
 interface Category { id: SectionId; label: string; description: string; subsections: Subsection[] }
@@ -41,14 +45,35 @@ const CATEGORIES: Category[] = [
     { id: "automation-status", label: "Automation status" },
     { id: "automation-toggle", label: "Automatic grabbing" },
     { id: "automation-import", label: "Completed-download importing" },
+    { id: "automation-notify", label: "Notifications" },
   ] },
   { id: "migration", label: "Migration", description: "Sonarr/Radarr import previews and monitoring synchronisation, with the preview-required Apply safety mechanism.", subsections: [
     { id: "migration-import", label: "Import preview" },
     { id: "migration-sync", label: "Monitoring sync" },
   ] },
+  { id: "backup", label: "Backup & Restore", description: "Database and settings backups (secrets excluded by default, or passphrase-encrypted in full), scheduled backups with retention, and a previewed restore that applies on restart.", subsections: [
+    { id: "backup-create", label: "Create backup" },
+    { id: "backup-list", label: "Backups" },
+    { id: "backup-schedule", label: "Scheduled backups" },
+    { id: "backup-restore", label: "Restore" },
+  ] },
+  { id: "probing", label: "Media Probing", description: "ffmpeg/ffprobe detection and download, probing library files for codec, duration and tracks, the backfill for existing files, and probe failures.", subsections: [
+    { id: "probing-ffmpeg", label: "ffmpeg & ffprobe" },
+    { id: "probing-backfill", label: "Probe library files" },
+    { id: "probing-failures", label: "Probe failures" },
+  ] },
+  { id: "reencoder", label: "Re-encoder", description: "Encoder capability for shrinking oversized files to HEVC/AV1: what this ffmpeg lists, test encodes proving hardware actually works, and the auto encoder choice. The rule, preview and queue are on the Re-encoder page.", subsections: [
+    { id: "reencoder-encoders", label: "Encoders" },
+  ] },
   { id: "general", label: "General", description: "Application and server settings, including security.", subsections: [
     { id: "general-app", label: "Application" },
     { id: "general-security", label: "Security" },
+  ] },
+  { id: "logs", label: "Logs & Diagnostics", description: "Recent warnings and errors, failed scheduled tasks, the tray's log files, and a diagnostics file to share.", subsections: [
+    { id: "logs-download", label: "Diagnostics download" },
+    { id: "logs-recent", label: "Recent log messages" },
+    { id: "logs-tasks", label: "Failed scheduled tasks" },
+    { id: "logs-files", label: "Log files" },
   ] },
   { id: "ui", label: "UI", description: "Display preferences: the default Posters/List view and the advanced-settings toggle.", subsections: [
     { id: "ui-view", label: "Default view" },
@@ -114,7 +139,11 @@ export function Settings({ initialSection }: { initialSection?: string }) {
         {section === "metadata" && <MetadataSection advanced={advanced} />}
         {section === "automation" && <AutomationSection />}
         {section === "migration" && <div id="migration-import"><Migration /></div>}
+        {section === "backup" && <BackupSection />}
+        {section === "probing" && <ProbingSection />}
+        {section === "reencoder" && <ReencoderSettingsSection />}
         {section === "general" && <GeneralSection />}
+        {section === "logs" && <LogsSection />}
         {section === "ui" && <UiSection advanced={advanced} onAdvanced={setAdvancedMode} />}
       </div>
     </div>
@@ -214,10 +243,11 @@ function DefaultRootsForm({ data, onSaved }: { data: SettingsData; onSaved: () =
 function MediaPathsForm({ data, onSaved }: { data: SettingsData; onSaved: () => void }) {
   const [torrentRoot, setTorrentRoot] = useState(data.torrentRoot ?? "");
   const [mediaRoot, setMediaRoot] = useState(data.mediaRoot ?? "");
+  const [recycleBin, setRecycleBin] = useState(data.recycleBin ?? "");
   const [dry, setDry] = useState<boolean>(data.dryRunImport);
   const [message, setMessage] = useState<string | null>(null);
   return (
-    <form className="card" onSubmit={(e) => { e.preventDefault(); void saveSettings({ torrentRoot, mediaRoot, dryRunImport: dry }, setMessage, onSaved); }}>
+    <form className="card" onSubmit={(e) => { e.preventDefault(); void saveSettings({ torrentRoot, mediaRoot, recycleBin, dryRunImport: dry }, setMessage, onSaved); }}>
       <h2>Import paths</h2>
       <p className="muted">Where downloads live, the media root that imports must stay inside, and whether imports are dry-run only. The media root is NOT an Add default: it never supplies a folder for a new title.</p>
       <label>Torrent download root (absolute)
@@ -226,6 +256,10 @@ function MediaPathsForm({ data, onSaved }: { data: SettingsData; onSaved: () => 
       <label>Media root (imports must stay inside it)
         <input aria-label="Media root (imports)" value={mediaRoot} onChange={(e) => setMediaRoot(e.target.value)} placeholder="D:\Media" />
       </label>
+      <label>Recycle bin for upgraded files (optional, same drive as the library)
+        <input aria-label="Recycle bin" value={recycleBin} onChange={(e) => setRecycleBin(e.target.value)} placeholder="D:\Media\.recycle" />
+      </label>
+      <p className="muted">When a quality profile allows upgrades, the file a better release replaces is moved here, never deleted. Empty the folder yourself when you are happy. Leave blank to switch upgrades off.</p>
       <label className="inline"><input type="checkbox" checked={dry} onChange={(e) => setDry(e.target.checked)} /> Imports are dry-run only (recommended until verified)</label>
       <ErrorLine message={message} />
       <button className="primary" type="submit">Save import paths</button>
@@ -408,6 +442,13 @@ function ProfileForm({ initial, onSaved, onCancel }: { initial?: QualityProfile;
   const [min, setMin] = useState(initial?.minResolution ?? 720);
   const [cutoff, setCutoff] = useState(initial?.cutoffResolution ?? 1080);
   const [web, setWeb] = useState(initial?.allowWebSources ?? true);
+  const [sources, setSources] = useState(initial?.allowedSources ?? "");
+  const [minSize, setMinSize] = useState(initial?.minSizeMb ?? 0);
+  const [maxSize, setMaxSize] = useState(initial?.maxSizeMb ?? 0);
+  const [must, setMust] = useState(initial?.mustContain ?? "");
+  const [mustNot, setMustNot] = useState(initial?.mustNotContain ?? "");
+  const [preferred, setPreferred] = useState(initial?.preferredWords ?? "");
+  const [upgrades, setUpgrades] = useState(initial?.upgradesAllowed ?? false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   return (
@@ -419,7 +460,9 @@ function ProfileForm({ initial, onSaved, onCancel }: { initial?: QualityProfile;
         try {
           await api(initial ? "PUT" : "POST",
             initial ? `/api/quality-profiles/${initial.id}` : "/api/quality-profiles",
-            { name, minResolution: min, cutoffResolution: cutoff, allowWebSources: web });
+            { name, minResolution: min, cutoffResolution: cutoff, allowWebSources: web,
+              allowedSources: sources, minSizeMb: minSize, maxSizeMb: maxSize,
+              mustContain: must, mustNotContain: mustNot, preferredWords: preferred, upgradesAllowed: upgrades });
           if (!initial) setName("");
           onSaved();
         } catch (x) { setErr((x as Error).message); }
@@ -434,6 +477,23 @@ function ProfileForm({ initial, onSaved, onCancel }: { initial?: QualityProfile;
         {[480, 720, 1080, 2160].map((r) => <option key={r} value={r}>cutoff {r}p</option>)}
       </select>
       <label className="inline"><input type="checkbox" checked={web} onChange={(e) => setWeb(e.target.checked)} /> allow web sources</label>
+      <details>
+        <summary>More rules</summary>
+        <label>Allowed sources (comma separated: bluray, remux, webdl, webrip, hdtv; blank = all)
+          <input aria-label="Allowed sources" value={sources} onChange={(e) => setSources(e.target.value)} placeholder="bluray, webdl" /></label>
+        <label>Minimum size per movie or episode (MB, 0 = none)
+          <input aria-label="Minimum size MB" type="number" min={0} value={minSize} onChange={(e) => setMinSize(Number(e.target.value))} /></label>
+        <label>Maximum size per movie or episode (MB, 0 = none)
+          <input aria-label="Maximum size MB" type="number" min={0} value={maxSize} onChange={(e) => setMaxSize(Number(e.target.value))} /></label>
+        <label>Must contain one of (comma separated)
+          <input aria-label="Must contain" value={must} onChange={(e) => setMust(e.target.value)} /></label>
+        <label>Must not contain (comma separated)
+          <input aria-label="Must not contain" value={mustNot} onChange={(e) => setMustNot(e.target.value)} placeholder="HDR, HEVC" /></label>
+        <label>Preferred words, ranked higher (comma separated)
+          <input aria-label="Preferred words" value={preferred} onChange={(e) => setPreferred(e.target.value)} placeholder="x265, NTb" /></label>
+        <label className="inline"><input type="checkbox" checked={upgrades} onChange={(e) => setUpgrades(e.target.checked)} /> upgrade existing files (below the cutoff, and PROPER/REPACK fixes)</label>
+        <p className="muted">Upgrades replace a file only after the better one has imported, moving the old file to the recycle bin set under Import paths. Without a recycle bin nothing is upgraded.</p>
+      </details>
       <button type="submit" disabled={busy}>{busy ? "Saving…" : initial ? "Save profile" : "Add profile"}</button>
       {initial && <button type="button" disabled={busy} onClick={onCancel}>Cancel edit</button>}
       <ErrorLine message={err} />
@@ -611,7 +671,7 @@ function IndexerDialog({ initial, suggestedName, suggestedUrl, suggestedNativeId
     setErr(null); setBusy(true);
     try {
       const body = { name, baseUrl: url, apiKey: nativeId || protocol === "rss" ? "" : key,
-        enabled, moviesEnabled: movies, tvEnabled: tv, priority, rssSync: nativeId ? false : rssSync,
+        enabled, moviesEnabled: movies, tvEnabled: tv, priority, rssSync,
         protocol: nativeId ? undefined : protocol,
         ...(nativeId ? { trackerId: nativeId,
           trackerSettings: { username: trackerUsername, password: trackerPassword, alt2fatoken: trackerAlt2fa } } : {}) };
@@ -645,10 +705,8 @@ function IndexerDialog({ initial, suggestedName, suggestedUrl, suggestedNativeId
           <label className="inline"><input type="checkbox" checked={movies} onChange={(e) => setMovies(e.target.checked)} /> movies</label>
           <label className="inline"><input type="checkbox" checked={tv} onChange={(e) => setTv(e.target.checked)} /> TV</label>
           <label>Priority<input type="number" value={priority} onChange={(e) => setPriority(Number(e.target.value))} /></label>
-          {!nativeId && <>
-            <label className="inline"><input type="checkbox" checked={rssSync} onChange={(e) => setRssSync(e.target.checked)} /> RSS sync</label>
-            <p className="muted">Every 15 minutes, read this indexer's newest releases and grab any that match a wanted episode or movie. Uses one request per sync. Needs automatic grabbing on.</p>
-          </>}
+          <label className="inline"><input type="checkbox" checked={rssSync} onChange={(e) => setRssSync(e.target.checked)} /> RSS sync</label>
+          <p className="muted">Every 15 minutes, read this indexer's newest releases and grab any that match a wanted episode or movie. Uses one request per sync. Needs automatic grabbing on.</p>
           <p className="muted">{nativeId ? "Test performs an actual website sign-in. Download links are retrieved with the authenticated session and sent to qBittorrent as torrent bytes." :
             initial ? "Lower priority is searched first. Testing checks these values without saving; a blank key tests the stored key." : "Lower priority is searched first. Testing checks these exact values without saving."}</p>
           <ErrorLine message={err} />
@@ -953,6 +1011,41 @@ function MetadataForm({ data, onSaved }: { data: SettingsData; onSaved: () => vo
   );
 }
 
+function NotificationsForm({ data, onSaved }: { data: SettingsData; onSaved: () => void }) {
+  const [webhook, setWebhook] = useState("");
+  const [grab, setGrab] = useState(data.notifyOnGrab ?? true);
+  const [imported, setImported] = useState(data.notifyOnImport ?? true);
+  const [failure, setFailure] = useState(data.notifyOnFailure ?? true);
+  const [message, setMessage] = useState<string | null>(null);
+  async function test() {
+    setMessage(null);
+    try { setMessage((await api<{ message: string }>("POST", "/api/notifications/test")).message); }
+    catch (e) { setMessage((e as Error).message); }
+  }
+  return (
+    <form className="card" onSubmit={(e) => {
+      e.preventDefault();
+      void saveSettings({ ...(webhook.trim() ? { notifyWebhook: webhook.trim() } : {}), notifyOnGrab: grab, notifyOnImport: imported, notifyOnFailure: failure }, setMessage, () => { setWebhook(""); onSaved(); });
+    }}>
+      <h2>Notifications</h2>
+      <p className="muted">Send a message when a release is grabbed, imported, or fails. Paste a Discord channel webhook, or any URL that accepts a JSON POST.</p>
+      <p className="muted">{data.notifyWebhookHost ? <>Webhook set ({data.notifyWebhookHost}). Leave the field blank to keep it.</> : "No webhook set."}</p>
+      <label>Webhook URL
+        <input aria-label="Webhook URL" type="password" autoComplete="off" value={webhook} onChange={(e) => setWebhook(e.target.value)} placeholder="https://discord.com/api/webhooks/…" />
+      </label>
+      <label className="inline"><input type="checkbox" checked={grab} onChange={(e) => setGrab(e.target.checked)} /> grabbed</label>
+      <label className="inline"><input type="checkbox" checked={imported} onChange={(e) => setImported(e.target.checked)} /> imported</label>
+      <label className="inline"><input type="checkbox" checked={failure} onChange={(e) => setFailure(e.target.checked)} /> failed or missing</label>
+      <ErrorLine message={message} />
+      <div className="row">
+        <button className="primary" type="submit">Save notifications</button>
+        <button type="button" disabled={!data.notifyWebhookHost} onClick={test}>Send test</button>
+        {data.notifyWebhookHost && <button type="button" onClick={() => { if (confirm("Remove the webhook? Notifications stop.")) void saveSettings({ notifyWebhook: "" }, setMessage, onSaved); }}>Remove webhook</button>}
+      </div>
+    </form>
+  );
+}
+
 function AutomationSection() {
   const { data, error, reload } = useLoad<SettingsData>("/api/settings");
   return (
@@ -964,6 +1057,7 @@ function AutomationSection() {
         <>
           <div id="automation-toggle"><AutomationForm data={data} onSaved={reload} /></div>
           <div id="automation-import"><AutomaticImportForm data={data} onSaved={reload} /></div>
+          <div id="automation-notify"><NotificationsForm data={data} onSaved={reload} /></div>
         </>
       )}
     </>
