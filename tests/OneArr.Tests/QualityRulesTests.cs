@@ -57,6 +57,48 @@ public class QualityRulesTests
     }
 
     [Fact]
+    public void Allowed_sources_can_exclude_remux_without_excluding_bluray_encodes()
+    {
+        var p = P(); p.AllowedSources = "bluray, webdl";
+        Assert.True(_ranker.Evaluate(C("Show.S01E01.1080p.BluRay.x264-GRP"), T(p)).Accepted);
+        Assert.Contains(_ranker.Evaluate(C("Show.S01E01.1080p.BluRay.REMUX-GRP"), T(p)).Reasons,
+            r => r.Contains("Source remux not allowed"));
+        // And the reverse: a remux-only profile does not admit encodes.
+        p.AllowedSources = "remux";
+        Assert.True(_ranker.Evaluate(C("Show.S01E01.1080p.BluRay.REMUX-GRP"), T(p)).Accepted);
+        Assert.False(_ranker.Evaluate(C("Show.S01E01.1080p.BluRay.x264-GRP"), T(p)).Accepted);
+    }
+
+    [Fact]
+    public void Remux_and_bluray_encode_are_not_upgrades_over_each_other()
+    {
+        // Below the cutoff, so only the source comparison can reject: neither direction may re-grab.
+        // The "bluray" current file also stands for legacy rows that are really remuxes.
+        var p = P(); p.CutoffResolution = 2160;
+        var remuxOverEncode = _ranker.Evaluate(C("Show.S01E01.1080p.BluRay.REMUX-GRP"), T(p, 1080, ReleaseParser.SourceBluRay));
+        Assert.Contains(remuxOverEncode.Reasons, r => r.StartsWith("Not an upgrade"));
+        var encodeOverRemux = _ranker.Evaluate(C("Show.S01E01.1080p.BluRay.x264-GRP"), T(p, 1080, ReleaseParser.SourceRemux));
+        Assert.Contains(encodeOverRemux.Reasons, r => r.StartsWith("Not an upgrade"));
+        // A remux is still an upgrade over a genuinely lower source when the profile allows it.
+        Assert.True(_ranker.Evaluate(C("Show.S01E01.1080p.BluRay.REMUX-GRP"), T(p, 1080, ReleaseParser.SourceWebDl)).Accepted);
+    }
+
+    [Fact]
+    public void Size_scoring_is_neutral_for_season_packs_and_per_episode_for_multi_episode_releases()
+    {
+        var parser = new ReleaseParser();
+        // Episode count unknown for a pack, so even a huge pack is not size-penalised.
+        Assert.Equal(0, ReleaseRanker.SizeScore(parser.Parse("Show.S01.1080p.BluRay.x264-GRP"),
+            C("Show.S01.1080p.BluRay.x264-GRP", 40000)));
+        // 18 GB over three episodes is 6 GB each: inside the 1080p band, so it earns the bonus.
+        Assert.Equal(10, ReleaseRanker.SizeScore(parser.Parse("Show.S01E01-E03.1080p.BluRay.x264-GRP"),
+            C("Show.S01E01-E03.1080p.BluRay.x264-GRP", 18 * 1024)));
+        // The same 18 GB as a single episode is oversize and penalised.
+        Assert.True(ReleaseRanker.SizeScore(parser.Parse("Show.S01E01.1080p.BluRay.x264-GRP"),
+            C("Show.S01E01.1080p.BluRay.x264-GRP", 18 * 1024)) < 0);
+    }
+
+    [Fact]
     public void Size_limits_apply_to_single_episodes_but_not_packs()
     {
         var p = P(); p.MinSizeMb = 300; p.MaxSizeMb = 4000;

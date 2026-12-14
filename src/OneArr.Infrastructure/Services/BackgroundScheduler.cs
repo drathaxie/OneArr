@@ -20,9 +20,11 @@ public sealed class BackgroundScheduler : BackgroundService
     private readonly RssSyncService? _rss;
     private readonly BlocklistService? _blocklist;
     private readonly NotificationService? _notify;
+    private readonly BackupService? _backup;
+    private readonly DuplicateService? _duplicates;
     private readonly ILogger<BackgroundScheduler> _log;
 
-    public BackgroundScheduler(JobRunner runner, DownloadService downloads, SettingsStore settings, WantedSearchService search, ILogger<BackgroundScheduler> log, MediaService? media = null, RssSyncService? rss = null, BlocklistService? blocklist = null, NotificationService? notify = null)
+    public BackgroundScheduler(JobRunner runner, DownloadService downloads, SettingsStore settings, WantedSearchService search, ILogger<BackgroundScheduler> log, MediaService? media = null, RssSyncService? rss = null, BlocklistService? blocklist = null, NotificationService? notify = null, BackupService? backup = null, DuplicateService? duplicates = null)
     {
         _runner = runner;
         _downloads = downloads;
@@ -33,6 +35,8 @@ public sealed class BackgroundScheduler : BackgroundService
         _rss = rss;
         _blocklist = blocklist;
         _notify = notify;
+        _backup = backup;
+        _duplicates = duplicates;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -98,5 +102,17 @@ public sealed class BackgroundScheduler : BackgroundService
         // Announce grabs, imports and failures. Every minute, after the queue and imports have been updated.
         if (_notify is not null)
             await _runner.TryRunAsync("notifications", t => _notify.RunAsync(t), ct);
+
+        // Scheduled backup (secrets excluded; see BackupService). Checked last and only every
+        // fifth minute: a backup failure is recorded in the job history and Settings, and must
+        // never delay or break the passes above.
+        if (tick % 5 == 3 && _backup is not null && await _backup.IsScheduledDueAsync(ct))
+            await _runner.TryRunAsync("backup", t => _backup.RunScheduledAsync(t), ct);
+
+        // Quarantine retention purge, hourly: hard-deletes only quarantined duplicates held past
+        // the retention window (default 30 days, 0 disables). See DuplicateService.PurgeExpiredAsync
+        // for the fences; a purge failure is recorded in the job history and never breaks other passes.
+        if (tick % 60 == 45 && _duplicates is not null)
+            await _runner.TryRunAsync("quarantine-purge", async t => (await _duplicates.PurgeExpiredAsync(t)).Message, ct);
     }
 }

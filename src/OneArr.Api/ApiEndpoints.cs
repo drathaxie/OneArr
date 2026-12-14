@@ -47,6 +47,8 @@ public static class ApiEndpoints
     public sealed record MonitoringSyncPreview(List<MonitoringChange> Changes, List<string> UnmatchedTitles, int SkippedNoTmdb, int ItemsChecked, List<string> EpisodesUnknownTitles);
     public sealed record MonitoringSyncBody(string Kind, string BaseUrl, string ApiKey, bool? Apply = null, MonitoringSyncPreview? Preview = null);
     public sealed record LibraryRootBody(string Type, string Path, string? Label);
+    public sealed record UnmatchedSelectionBody(string Type, string ProviderId, string RootFolder);
+    public sealed record UnmatchedApplyBody(List<UnmatchedSelectionBody>? Selections, bool Monitored = true);
     public sealed record PathMappingBody(string Type, string SourcePrefix, string TargetPrefix);
     public sealed record ApplyBody(List<string>? ExcludePaths, bool? AcknowledgeUnmatched);
     public sealed record BulkRootBody(string MediaType, string? FromRootFolder, string ToRootFolder, List<int>? Ids);
@@ -63,7 +65,11 @@ public static class ApiEndpoints
         var api = app.MapGroup("/api");
         var tokens = app.Services.GetRequiredService<TokenService>();
         DiagnosticsEndpoints.Map(api);
+        BackupEndpoints.Map(api);
         CalendarEndpoints.Map(api);
+        ProbeEndpoints.Map(api);
+        DuplicateEndpoints.Map(api);
+        ReencoderEndpoints.Map(api);
 
         api.MapGet("/auth/status", async (IDbContextFactory<OneArrDbContext> db, HttpContext ctx) =>
         {
@@ -1091,6 +1097,23 @@ public static class ApiEndpoints
             }
         });
 
+        // Bulk catalog creation from unmatched files (fresh install, empty catalog). Preview groups
+        // every unmatched file by parsed title and searches TMDb; it writes nothing. Apply creates
+        // the chosen catalog entries only — no file is touched and nothing links until the operator
+        // runs a scan preview and apply afterwards.
+        api.MapPost("/library/unmatched/preview", async (UnmatchedCatalogService unmatched, CancellationToken ct) =>
+            Results.Ok(await unmatched.PreviewAsync(ct)));
+
+        api.MapPost("/library/unmatched/apply", async (UnmatchedApplyBody body, UnmatchedCatalogService unmatched, CancellationToken ct) =>
+        {
+            if (body.Selections is not { Count: > 0 })
+                throw new ArgumentException("Choose at least one title to create");
+            var selections = body.Selections
+                .Select(s => new UnmatchedSelection(ParseType(s.Type), s.ProviderId, s.RootFolder))
+                .ToList();
+            return Results.Ok(await unmatched.ApplyAsync(selections, body.Monitored, ct));
+        });
+
         api.MapPost("/automation/wanted-search", async (WantedSearchService search, JobRunner runner, CancellationToken ct) =>
         {
             string? message = null;
@@ -1868,8 +1891,8 @@ public static class ApiEndpoints
             return "Resolutions must be 480, 720, 1080 or 2160, with cutoff >= minimum.";
         if (body.MinSizeMb is < 0 || body.MaxSizeMb is < 0) return "Size limits cannot be negative.";
         if (body.MinSizeMb is int lo && body.MaxSizeMb is int hi && hi > 0 && lo > hi) return "The minimum size is larger than the maximum.";
-        if (QualityProfile.Words(body.AllowedSources).FirstOrDefault(s => s is not ("bluray" or "webdl" or "webrip" or "hdtv")) is string bad)
-            return $"Unknown source '{bad}'. Use bluray, webdl, webrip or hdtv.";
+        if (QualityProfile.Words(body.AllowedSources).FirstOrDefault(s => s.ToLowerInvariant() is not ("bluray" or "remux" or "webdl" or "webrip" or "hdtv")) is string bad)
+            return $"Unknown source '{bad}'. Use bluray, remux, webdl, webrip or hdtv.";
         foreach (var words in new[] { body.MustContain, body.MustNotContain, body.PreferredWords })
             if (words is { Length: > 500 }) return "Word lists must be under 500 characters.";
         return null;

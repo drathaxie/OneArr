@@ -5,12 +5,15 @@ import { ErrorLine, useLoad } from "./common";
 import { LibraryPanel, RootFolderTool } from "./library";
 import { Migration } from "./migration";
 import { LogsSection } from "./logs";
+import { BackupSection } from "./backup";
+import { ProbingSection } from "./probing";
+import { ReencoderSettingsSection } from "./reencoder";
 
 // Settings, reorganised Sonarr/Radarr-style: an overview, a persistent sidebar with expandable
 // categories, and one section at a time. Only features OneArr actually supports are shown — nothing
 // here is decorative, and nothing implies an unimplemented Sonarr feature.
 
-type SectionId = "overview" | "media" | "profiles" | "indexers" | "clients" | "metadata" | "automation" | "migration" | "general" | "logs" | "ui";
+type SectionId = "overview" | "media" | "profiles" | "indexers" | "clients" | "metadata" | "automation" | "migration" | "backup" | "probing" | "reencoder" | "general" | "logs" | "ui";
 
 interface Subsection { id: string; label: string; advanced?: boolean }
 interface Category { id: SectionId; label: string; description: string; subsections: Subsection[] }
@@ -47,6 +50,20 @@ const CATEGORIES: Category[] = [
   { id: "migration", label: "Migration", description: "Sonarr/Radarr import previews and monitoring synchronisation, with the preview-required Apply safety mechanism.", subsections: [
     { id: "migration-import", label: "Import preview" },
     { id: "migration-sync", label: "Monitoring sync" },
+  ] },
+  { id: "backup", label: "Backup & Restore", description: "Database and settings backups (secrets excluded by default, or passphrase-encrypted in full), scheduled backups with retention, and a previewed restore that applies on restart.", subsections: [
+    { id: "backup-create", label: "Create backup" },
+    { id: "backup-list", label: "Backups" },
+    { id: "backup-schedule", label: "Scheduled backups" },
+    { id: "backup-restore", label: "Restore" },
+  ] },
+  { id: "probing", label: "Media Probing", description: "ffmpeg/ffprobe detection and download, probing library files for codec, duration and tracks, the backfill for existing files, and probe failures.", subsections: [
+    { id: "probing-ffmpeg", label: "ffmpeg & ffprobe" },
+    { id: "probing-backfill", label: "Probe library files" },
+    { id: "probing-failures", label: "Probe failures" },
+  ] },
+  { id: "reencoder", label: "Re-encoder", description: "Encoder capability for shrinking oversized files to HEVC/AV1: what this ffmpeg lists, test encodes proving hardware actually works, and the auto encoder choice. The rule, preview and queue are on the Re-encoder page.", subsections: [
+    { id: "reencoder-encoders", label: "Encoders" },
   ] },
   { id: "general", label: "General", description: "Application and server settings, including security.", subsections: [
     { id: "general-app", label: "Application" },
@@ -122,6 +139,9 @@ export function Settings({ initialSection }: { initialSection?: string }) {
         {section === "metadata" && <MetadataSection advanced={advanced} />}
         {section === "automation" && <AutomationSection />}
         {section === "migration" && <div id="migration-import"><Migration /></div>}
+        {section === "backup" && <BackupSection />}
+        {section === "probing" && <ProbingSection />}
+        {section === "reencoder" && <ReencoderSettingsSection />}
         {section === "general" && <GeneralSection />}
         {section === "logs" && <LogsSection />}
         {section === "ui" && <UiSection advanced={advanced} onAdvanced={setAdvancedMode} />}
@@ -459,7 +479,7 @@ function ProfileForm({ initial, onSaved, onCancel }: { initial?: QualityProfile;
       <label className="inline"><input type="checkbox" checked={web} onChange={(e) => setWeb(e.target.checked)} /> allow web sources</label>
       <details>
         <summary>More rules</summary>
-        <label>Allowed sources (comma separated: bluray, webdl, webrip, hdtv; blank = all)
+        <label>Allowed sources (comma separated: bluray, remux, webdl, webrip, hdtv; blank = all)
           <input aria-label="Allowed sources" value={sources} onChange={(e) => setSources(e.target.value)} placeholder="bluray, webdl" /></label>
         <label>Minimum size per movie or episode (MB, 0 = none)
           <input aria-label="Minimum size MB" type="number" min={0} value={minSize} onChange={(e) => setMinSize(Number(e.target.value))} /></label>

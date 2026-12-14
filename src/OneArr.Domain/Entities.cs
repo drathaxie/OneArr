@@ -112,7 +112,8 @@ public class QualityProfile
     /// <summary>Resolution at which upgrades stop being sought.</summary>
     public int CutoffResolution { get; set; } = 1080;
     public bool AllowWebSources { get; set; } = true;
-    /// <summary>Comma-separated sources allowed (bluray, webdl, webrip, hdtv). Empty means all, subject to AllowWebSources.</summary>
+    /// <summary>Comma-separated sources allowed (bluray, remux, webdl, webrip, hdtv). Empty means all, subject to AllowWebSources.
+    /// "bluray" is an encode and "remux" the untouched disc stream, so remuxes can be excluded on their own.</summary>
     public string? AllowedSources { get; set; }
     /// <summary>Size limits in MB per movie or per episode. 0 means no limit. Season packs are not size-checked.</summary>
     public int MinSizeMb { get; set; }
@@ -334,7 +335,10 @@ public enum LibraryRootState { Unknown = 0, Accessible = 1, Unavailable = 2, Inv
 /// <summary>Present and Missing are verified facts. Inaccessible means the folder is offline. Unknown means the disk could not be read to decide.</summary>
 public enum MediaFileStatus { Present = 0, Missing = 1, Inaccessible = 2, Unknown = 3,
     /// <summary>Replaced by an upgrade and moved to the recycle bin. Kept as a record; never counted as present.</summary>
-    Recycled = 4 }
+    Recycled = 4,
+    /// <summary>Removed as a duplicate and moved to quarantine (the recycle bin folder). The row keeps its
+    /// original path so undo knows where the file belongs; never counted as present. See QuarantinedFile.</summary>
+    Quarantined = 5 }
 
 /// <summary>A folder OneArr scans for existing media. A media type can have several roots.</summary>
 public class LibraryRoot
@@ -376,12 +380,41 @@ public class MediaFile
     public int? LibraryRootId { get; set; }
     public int? MediaItemId { get; set; }
     public int? Resolution { get; set; }
-    /// <summary>Source (bluray, webdl, webrip, hdtv, unknown) and PROPER/REPACK revision, from the release or file name.</summary>
+    /// <summary>Source (bluray, remux, webdl, webrip, hdtv, unknown) and PROPER/REPACK revision, from the release or file name.
+    /// Rows written before remux was its own source say "bluray" for remuxes too; SourceRank treats the two as equal.</summary>
     public string? Source { get; set; }
     public int Revision { get; set; } = 1;
     /// <summary>The release this file came from, when OneArr imported it.</summary>
     public string? ReleaseTitle { get; set; }
     public string MatchMethod { get; set; } = "";
+    // ffprobe results, filled by media probing (scan/import trigger or the backfill job).
+    // All null until probed; ProbedAtUtc is set on success AND failure, with ProbeError
+    // carrying the failure, so "unprobed" (ProbedAtUtc null) is distinct from "probe failed"
+    // and the backfill never retries a corrupt file forever. Audio/subtitle tracks are JSON
+    // arrays (codec/channels/language, codec/language/forced) — read by later features,
+    // never queried by column, so they do not get their own tables yet.
+    public string? VideoCodec { get; set; }
+    public int? VideoWidth { get; set; }
+    public int? VideoHeight { get; set; }
+    /// <summary>Overall container bitrate in bits per second, as ffprobe reports it.</summary>
+    public long? BitrateBps { get; set; }
+    public double? DurationSeconds { get; set; }
+    /// <summary>Container format name (matroska, mov, …), first name when ffprobe lists several.</summary>
+    public string? Container { get; set; }
+    public string? AudioTracksJson { get; set; }
+    public string? SubtitleTracksJson { get; set; }
+    /// <summary>Video color transfer from ffprobe (bt709, smpte2084 for HDR10, arib-std-b67 for
+    /// HLG, …). Null until probed, and null on rows probed before this was captured; the
+    /// re-encoder treats null as unknown and re-checks with a fresh probe before encoding.</summary>
+    public string? ColorTransfer { get; set; }
+    public DateTimeOffset? ProbedAtUtc { get; set; }
+    public string? ProbeError { get; set; }
+    // Sampled-hash cache for exact-duplicate detection (head/middle/tail samples, see
+    // DuplicateService). Valid only while size and last-write time still match the values
+    // it was computed from; any change invalidates it and the hash is recomputed on demand.
+    public string? SampledHash { get; set; }
+    public long? SampledHashSizeBytes { get; set; }
+    public long? SampledHashMtimeTicks { get; set; }
     public DateTimeOffset FirstSeenUtc { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset LastVerifiedUtc { get; set; } = DateTimeOffset.UtcNow;
     public List<MediaFileEpisode> EpisodeLinks { get; set; } = new();
@@ -403,6 +436,40 @@ public class LibraryScanPlan
     public string PlanJson { get; set; } = "";
 }
 
+public enum QuarantineState
+{
+    /// <summary>The file sits in the quarantine folder and can be moved back (undo).</summary>
+    Held = 0,
+    /// <summary>The file was moved back to its original path.</summary>
+    Restored = 1,
+    /// <summary>The file was hard-deleted by the retention purge. The only hard delete in duplicate removal.</summary>
+    Purged = 2,
+}
+
+/// <summary>
+/// One file removed as a duplicate and held in quarantine (the recycle bin folder from Settings).
+/// The MediaFile row keeps the original path and status Quarantined; this record carries where the
+/// bytes actually are, so undo and the retention purge never have to guess. Sidecar subtitles move
+/// with the video and are recorded here so undo restores them too.
+/// </summary>
+public class QuarantinedFile
+{
+    public int Id { get; set; }
+    public int MediaFileId { get; set; }
+    /// <summary>Where the file lived in the library. Undo moves it back here and refuses if occupied.</summary>
+    public string OriginalPath { get; set; } = "";
+    /// <summary>Where the file sits in quarantine now.</summary>
+    public string QuarantinePath { get; set; } = "";
+    public long SizeBytes { get; set; }
+    /// <summary>JSON array of {original, quarantine} sidecar subtitle paths moved with the video.</summary>
+    public string SidecarsJson { get; set; } = "[]";
+    /// <summary>Why it was removed, in plain words (duplicate of what, kept file summary).</summary>
+    public string Reason { get; set; } = "";
+    public QuarantineState State { get; set; } = QuarantineState.Held;
+    public DateTimeOffset QuarantinedAtUtc { get; set; }
+    public DateTimeOffset? ResolvedAtUtc { get; set; }
+}
+
 /// <summary>
 /// An operator's "fixed it" for a problem that blocks nothing (a failed import, an unmatched file). The problem stays hidden while
 /// its version is unchanged, so a new failure of the same download still shows.
@@ -415,4 +482,66 @@ public class ProblemDismissal
     /// <summary>What the problem looked like when dismissed. A different value brings the problem back.</summary>
     public string Version { get; set; } = "";
     public DateTimeOffset DismissedUtc { get; set; }
+}
+
+public enum ReencodeJobStatus
+{
+    Queued = 0,
+    Running = 1,
+    /// <summary>Paused by the operator. A running encode is stopped and its temp output discarded;
+    /// resuming re-queues and encodes from the start (ffmpeg has no safe resume here).</summary>
+    Paused = 2,
+    Done = 3,
+    Failed = 4,
+    Cancelled = 5,
+    /// <summary>The encode finished and verified, but was not smaller by the required minimum,
+    /// so the output was discarded and the original left untouched.</summary>
+    DiscardedNotSmaller = 6,
+    /// <summary>Deliberately not encoded (e.g. HDR with skip-HDR on). Original untouched.</summary>
+    Skipped = 7,
+}
+
+/// <summary>
+/// One queued re-encode of a library file. The rule values that produced the job are snapshotted
+/// onto the row, so editing the rule never changes work already queued. The original file is
+/// never deleted by the encode path: on a verified swap it moves to quarantine (a
+/// QuarantinedFile row, same mechanism as duplicate removal) and the replacement takes its
+/// place by rename. No FK to MediaFile, for the same reason as QuarantinedFile: the job record
+/// must survive anything that happens to the library row.
+/// </summary>
+public class ReencodeJob
+{
+    public int Id { get; set; }
+    public int MediaFileId { get; set; }
+    public ReencodeJobStatus Status { get; set; } = ReencodeJobStatus.Queued;
+    /// <summary>Library path at enqueue time. Revalidated before encoding and before the swap.</summary>
+    public string SourcePath { get; set; } = "";
+    public long SourceSizeBytes { get; set; }
+    // Rule snapshot.
+    public string TargetCodec { get; set; } = "hevc";
+    public int Quality { get; set; } = 20;
+    /// <summary>Resolved ffmpeg encoder (hevc_nvenc, libx265, …), chosen at enqueue time.</summary>
+    public string Encoder { get; set; } = "";
+    /// <summary>Optional downscale cap on height (1080, 720, …). 0 keeps the source resolution.</summary>
+    public int MaxHeight { get; set; }
+    public int MinSavingsPercent { get; set; } = 15;
+    public bool SkipHdr { get; set; } = true;
+    // Run state.
+    public double ProgressPercent { get; set; }
+    public long? EtaSeconds { get; set; }
+    /// <summary>Temp output beside the source (same volume). Recorded so restart recovery can clean it.</summary>
+    public string? TempPath { get; set; }
+    /// <summary>Final library path after a successful swap (may differ from SourcePath: tags updated).</summary>
+    public string? OutputPath { get; set; }
+    public long? OutputSizeBytes { get; set; }
+    /// <summary>Where the original went in quarantine after a successful swap.</summary>
+    public string? QuarantinePath { get; set; }
+    public int Attempts { get; set; }
+    /// <summary>Outcome in plain words (why it failed/was discarded/was skipped, or the swap summary).</summary>
+    public string? Message { get; set; }
+    /// <summary>Tail of ffmpeg's stderr from the last attempt, for diagnosing failures.</summary>
+    public string? LogTail { get; set; }
+    public DateTimeOffset CreatedUtc { get; set; }
+    public DateTimeOffset? StartedUtc { get; set; }
+    public DateTimeOffset? FinishedUtc { get; set; }
 }

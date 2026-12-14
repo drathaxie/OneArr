@@ -12,6 +12,12 @@ public class ReleaseParserTests
     [InlineData("The.Matrix.1999.2160p.BluRay.x265-GRP", "The Matrix", 1999, 2160, "bluray")]
     [InlineData("Some.Movie.2020.1080p.WEB-DL.DDP5.1", "Some Movie", 2020, 1080, "webdl")]
     [InlineData("Old.Film.1994.720p.HDTV.x264", "Old Film", 1994, 720, "hdtv")]
+    // A remux is its own source, not a BluRay encode, wherever the tag sits: after BluRay (the usual
+    // naming), before it, on its own, or as BDRemux.
+    [InlineData("The.Matrix.1999.2160p.BluRay.REMUX.HEVC-GRP", "The Matrix", 1999, 2160, "remux")]
+    [InlineData("Some.Movie.2020.1080p.BluRay.Remux.AVC-GRP", "Some Movie", 2020, 1080, "remux")]
+    [InlineData("Some.Movie.2020.1080p.REMUX.BluRay-GRP", "Some Movie", 2020, 1080, "remux")]
+    [InlineData("Old.Film.1994.1080p.BDRemux-GRP", "Old Film", 1994, 1080, "remux")]
     public void ParsesMovieTitleYearResolutionAndSource(string name, string title, int year, int res, string source)
     {
         var r = _p.Parse(name);
@@ -154,10 +160,46 @@ public class ReleaseRankerTests
     }
 
     [Fact]
+    public void RemuxRanksEqualToBlurayEncodeForUpgradeComparisons()
+    {
+        // Equal rank is what stops same-resolution re-grabs in both directions, including over legacy
+        // "bluray" rows that may already be remuxes. Candidate preference lives in the score instead.
+        Assert.Equal(ReleaseParser.SourceRank(ReleaseParser.SourceBluRay),
+            ReleaseParser.SourceRank(ReleaseParser.SourceRemux));
+        Assert.True(ReleaseParser.SourceRank(ReleaseParser.SourceRemux) >
+            ReleaseParser.SourceRank(ReleaseParser.SourceWebDl));
+    }
+
+    [Fact]
     public void RanksHigherResolutionAboveLowerWhenBothAccepted()
     {
         var hd = _ranker.Evaluate(C("The.Matrix.1999.1080p.BluRay", seeders: 50), Movie());
         var uhd = _ranker.Evaluate(C("The.Matrix.1999.2160p.BluRay", seeders: 50), Movie());
         Assert.True(uhd.Score > hd.Score);
+    }
+
+    [Fact]
+    public void SameResolutionEncodeOutscoresOversizeRemux()
+    {
+        const long gib = 1024L * 1024 * 1024;
+        // The remux even gets maximum seeders; size sanity must still put the 6 GB encode first.
+        // Both stay accepted: with no profile maximum, oversize is a preference, not a rejection.
+        var encode = _ranker.Evaluate(C("The.Matrix.1999.1080p.BluRay.x264-GRP", seeders: 5, size: 6 * gib), Movie());
+        var remux = _ranker.Evaluate(C("The.Matrix.1999.1080p.BluRay.REMUX-GRP", seeders: 500, size: 40 * gib), Movie());
+        Assert.True(encode.Accepted, string.Join("; ", encode.Reasons));
+        Assert.True(remux.Accepted, string.Join("; ", remux.Reasons));
+        Assert.True(encode.Score > remux.Score, $"encode {encode.Score}, remux {remux.Score}");
+        // An encode at the same size also beats the remux: remux never wins on source alone.
+        var remuxSameSize = _ranker.Evaluate(C("The.Matrix.1999.1080p.BluRay.REMUX-GRP", seeders: 5, size: 6 * gib), Movie());
+        Assert.True(encode.Score > remuxSameSize.Score);
+    }
+
+    [Fact]
+    public void OversizePenaltyDoesNotOutweighAResolutionStep()
+    {
+        const long gib = 1024L * 1024 * 1024;
+        var uhdRemux = _ranker.Evaluate(C("The.Matrix.1999.2160p.BluRay.REMUX-GRP", seeders: 5, size: 40 * gib), Movie());
+        var hdEncode = _ranker.Evaluate(C("The.Matrix.1999.1080p.BluRay.x264-GRP", seeders: 5, size: 6 * gib), Movie());
+        Assert.True(uhdRemux.Score > hdEncode.Score, $"2160p remux {uhdRemux.Score}, 1080p encode {hdEncode.Score}");
     }
 }

@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using OneArr.Domain;
+using OneArr.Infrastructure.Media;
 using OneArr.Infrastructure.Persistence;
 
 namespace OneArr.Infrastructure.Library;
@@ -22,7 +23,13 @@ public sealed record PlannedMissing(string Path, string Key, MediaType MediaType
 public sealed record PlannedUnknown(string Path, string Key, MediaType MediaType, int MediaItemId, int MediaFileId, string Reason);
 
 /// <summary>A file that was not linked. A parsed title lets the operator search TMDb and add the missing entry.</summary>
-public sealed record ReviewItem(string Path, MediaType MediaType, string Reason, List<int> CandidateIds, string? SuggestedTitle = null, int? SuggestedYear = null);
+public sealed record ReviewItem(string Path, MediaType MediaType, string Reason, List<int> CandidateIds, string? SuggestedTitle = null, int? SuggestedYear = null, string? TmdbId = null);
+
+/// <summary>
+/// One unmatched file with the library root that contains it. Unlike the review list in a stored
+/// scan plan, the full set of these is never capped: bulk catalog creation groups all of them.
+/// </summary>
+public sealed record UnmatchedFile(string Path, MediaType MediaType, string Reason, string RootFolder, string? SuggestedTitle, int? SuggestedYear, string? TmdbId);
 
 /// <summary>The reviewed result of a scan. Storing it is the only write a preview makes, and it is never applied without revalidation.</summary>
 public sealed record ScanPlan(
@@ -75,13 +82,32 @@ public sealed class LibraryReconciler
     private readonly TimeProvider _time;
     private readonly SemaphoreSlim _lock = new(1, 1);
     private readonly int _reviewListLimit;
+    private readonly MediaProbeService? _probe;
 
-    public LibraryReconciler(IDbContextFactory<OneArrDbContext> db, ILibraryFileSystem fs, TimeProvider time, int reviewListLimit = DefaultReviewListLimit)
+    public LibraryReconciler(IDbContextFactory<OneArrDbContext> db, ILibraryFileSystem fs, TimeProvider time, int reviewListLimit = DefaultReviewListLimit, MediaProbeService? probe = null)
     {
         _db = db;
         _fs = fs;
         _time = time;
         _reviewListLimit = reviewListLimit;
+        _probe = probe;
+    }
+
+    /// <summary>
+    /// Every unmatched file from a fresh evaluation, uncapped. Read-only: nothing is stored, so a
+    /// large library cannot bloat a scan plan. Bulk catalog creation groups these by parsed title.
+    /// </summary>
+    public async Task<IReadOnlyList<UnmatchedFile>> UnmatchedFilesAsync(CancellationToken ct)
+    {
+        await _lock.WaitAsync(ct);
+        try
+        {
+            return (await EvaluateAsync(ct)).UnmatchedFiles;
+        }
+        finally
+        {
+            _lock.Release();
+        }
     }
 
     public async Task<ScanPlanResponse> PreviewAsync(CancellationToken ct)
@@ -90,7 +116,7 @@ public sealed class LibraryReconciler
         try
         {
             // The item-id list is needed only by apply, which evaluates again. Keep it out of the stored plan and the response.
-            var plan = (await EvaluateAsync(ct)) with { EvaluatedItemIds = [] };
+            var plan = (await EvaluateAsync(ct)).Plan with { EvaluatedItemIds = [] };
             await using var db = await _db.CreateDbContextAsync(ct);
             var row = new LibraryScanPlan { CreatedUtc = plan.CreatedUtc, PlanJson = JsonSerializer.Serialize(plan, Json) };
             db.LibraryScanPlans.Add(row);
@@ -119,7 +145,7 @@ public sealed class LibraryReconciler
 
             var reviewed = JsonSerializer.Deserialize<ScanPlan>(stored.PlanJson, Json)!;
             var excluded = (excludePaths ?? []).Select(p => LibraryPaths.Key(p, _fs.Windows)).ToHashSet();
-            var fresh = await EvaluateAsync(ct);
+            var fresh = (await EvaluateAsync(ct)).Plan;
             var freshLinks = fresh.Links.ToDictionary(l => l.Key);
             var freshMissing = fresh.Missing.ToDictionary(m => m.Key);
             var freshUnknown = fresh.Unknown.ToDictionary(u => u.Key);
@@ -171,10 +197,12 @@ public sealed class LibraryReconciler
             await using var tx = await db.Database.BeginTransactionAsync(ct);
 
             var relinked = 0;
+            var unprobedLinkedIds = new List<int>();
             // Written in batches. Each batch is saved and its new entities are detached, so tracked memory stays bounded by the batch.
             foreach (var chunk in toLink.Chunk(Batch))
             {
                 var batchEntities = new List<object>();
+                var chunkRows = new List<MediaFile>();
                 foreach (var link in chunk)
                 {
                     MediaFile row;
@@ -212,6 +240,8 @@ public sealed class LibraryReconciler
                         }
                     }
 
+                    // A replaced file (same path, new size) must not keep the old file's probe data.
+                    MediaProbeService.ClearIfSizeChanged(row, link.SizeBytes);
                     row.SizeBytes = link.SizeBytes;
                     row.Status = MediaFileStatus.Present;
                     row.MediaItemId = link.MediaItemId;
@@ -227,9 +257,11 @@ public sealed class LibraryReconciler
                     }
                     row.LastVerifiedUtc = now;
                     affectedItems.Add(link.MediaItemId);
+                    chunkRows.Add(row);
                 }
 
                 await SaveAsync(db, ct);
+                unprobedLinkedIds.AddRange(chunkRows.Where(r => r.ProbedAtUtc is null).Select(r => r.Id));
                 foreach (var entity in batchEntities) db.Entry(entity).State = EntityState.Detached;
             }
 
@@ -304,6 +336,10 @@ public sealed class LibraryReconciler
             await SaveAsync(db, ct);
             await tx.CommitAsync(ct);
 
+            // Probing is queued only after the apply has committed, in the background: it reads
+            // files and records failures on the rows, and can never fail or block linking.
+            _probe?.QueueProbe(unprobedLinkedIds);
+
             var gate = await CheckAutomationAsync(ct);
             return new ApplyResult(toLink.Count - relinked, relinked, toMiss.Count, toUnknown.Count, markedInaccessible, reviewedItems, fresh.Complete, skipped, gate);
         }
@@ -370,7 +406,10 @@ public sealed class LibraryReconciler
             : "Library reconciled and every folder is reachable");
     }
 
-    private async Task<ScanPlan> EvaluateAsync(CancellationToken ct)
+    /// <summary>A scan plan plus every unmatched file. The plan's review list is capped; the file list is not.</summary>
+    private sealed record Evaluation(ScanPlan Plan, IReadOnlyList<UnmatchedFile> UnmatchedFiles);
+
+    private async Task<Evaluation> EvaluateAsync(CancellationToken ct)
     {
         var windows = _fs.Windows;
         var now = _time.GetUtcNow();
@@ -416,7 +455,7 @@ public sealed class LibraryReconciler
 
         var reports = new List<RootReport>();
         var accessible = new List<(string Path, string Key, List<string> Unreadable)>();
-        var discovered = new Dictionary<string, (CandidateFile File, MediaType Type)>();
+        var discovered = new Dictionary<string, (CandidateFile File, MediaType Type, string RootFolder)>();
         var filesUnderUnavailable = 0;
         foreach (var root in roots)
         {
@@ -450,7 +489,7 @@ public sealed class LibraryReconciler
                     ignoredCount++;
                     continue;
                 }
-                discovered.TryAdd(fileKey, (file, root.MediaType));
+                discovered.TryAdd(fileKey, (file, root.MediaType, root.Path));
             }
         }
 
@@ -459,10 +498,11 @@ public sealed class LibraryReconciler
         var links = new List<PlannedLink>();
         var ambiguous = new List<ReviewItem>();
         var unmatched = new List<ReviewItem>();
+        var unmatchedFiles = new List<UnmatchedFile>();
         var alreadyLinked = 0;
         var ambiguousCount = 0;
         var unmatchedCount = 0;
-        foreach (var (key, (file, type)) in discovered)
+        foreach (var (key, (file, type, rootFolder)) in discovered)
         {
             ct.ThrowIfCancellationRequested();
             var match = LibraryMatcher.Match(file, type, index);
@@ -491,7 +531,8 @@ public sealed class LibraryReconciler
                     break;
                 default:
                     unmatchedCount++;
-                    if (unmatched.Count < _reviewListLimit) unmatched.Add(new ReviewItem(file.FullPath, type, match.Reason, [], match.SuggestedTitle, match.SuggestedYear));
+                    unmatchedFiles.Add(new UnmatchedFile(file.FullPath, type, match.Reason, rootFolder, match.SuggestedTitle, match.SuggestedYear, match.TmdbId));
+                    if (unmatched.Count < _reviewListLimit) unmatched.Add(new ReviewItem(file.FullPath, type, match.Reason, [], match.SuggestedTitle, match.SuggestedYear, match.TmdbId));
                     break;
             }
         }
@@ -504,7 +545,10 @@ public sealed class LibraryReconciler
             if (row.MediaItemId is not int itemId || !typeById.TryGetValue(itemId, out var type)) continue;
             var scope = accessible.FirstOrDefault(a => LibraryPaths.IsWithin(row.PathKey, a.Key, windows));
             if (scope.Key is null) continue;
-            if (discovered.ContainsKey(row.PathKey) || ignoredKeys.Contains(row.PathKey) || row.Status == MediaFileStatus.Missing) continue;
+            // Recycled/quarantined rows keep their original path as a record of a deliberate
+            // removal; the file being absent there is expected, never "missing".
+            if (discovered.ContainsKey(row.PathKey) || ignoredKeys.Contains(row.PathKey) || row.Status == MediaFileStatus.Missing
+                || row.Status is MediaFileStatus.Recycled or MediaFileStatus.Quarantined) continue;
 
             // A file inside a folder that could not be read is undecidable, not missing.
             var unreadable = scope.Unreadable.Any(u => row.PathKey == u || LibraryPaths.IsWithin(row.PathKey, u, windows));
@@ -548,7 +592,7 @@ public sealed class LibraryReconciler
         }
 
         var itemIds = movieRows.Select(m => m.Id).Concat(seriesRows.Select(s => s.Id)).ToList();
-        return new ScanPlan(now, reports, links, missing, unknown, ambiguous, unmatched, alreadyLinked, filesUnderUnavailable,
+        var plan = new ScanPlan(now, reports, links, missing, unknown, ambiguous, unmatched, alreadyLinked, filesUnderUnavailable,
             Complete: roots.Count > 0 && reports.All(r => r.State == LibraryRootState.Accessible && r.Complete),
             EvaluatedItemIds: itemIds,
             RootKeys: roots.Select(r => LibraryPaths.Key(r.Path, windows)).ToList(),
@@ -557,6 +601,7 @@ public sealed class LibraryReconciler
             AmbiguousCount: ambiguousCount,
             UnmatchedCount: unmatchedCount,
             IgnoredCount: ignoredCount);
+        return new Evaluation(plan, unmatchedFiles);
     }
 
     private static async Task<Dictionary<int, MediaFile>> LoadRowsAsync(OneArrDbContext db, IEnumerable<int> ids, CancellationToken ct)

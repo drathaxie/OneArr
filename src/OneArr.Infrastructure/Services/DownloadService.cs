@@ -6,6 +6,7 @@ using OneArr.Application;
 using OneArr.Domain;
 using OneArr.Infrastructure.Files;
 using OneArr.Infrastructure.Library;
+using OneArr.Infrastructure.Media;
 using OneArr.Infrastructure.Persistence;
 using OneArr.Infrastructure.Providers;
 
@@ -64,14 +65,16 @@ public sealed class DownloadService
     private readonly SettingsStore _settings;
     private readonly TimeProvider _time;
     private readonly TimeSpan _quietPeriod;
+    private readonly MediaProbeService? _probe;
 
-    public DownloadService(IDbContextFactory<OneArrDbContext> db, IDownloadClient client, IImporter importer, SettingsStore settings, TimeProvider time)
+    public DownloadService(IDbContextFactory<OneArrDbContext> db, IDownloadClient client, IImporter importer, SettingsStore settings, TimeProvider time, MediaProbeService? probe = null)
     {
         _db = db;
         _client = client;
         _importer = importer;
         _settings = settings;
         _time = time;
+        _probe = probe;
         // Preview planning must defer exactly like the real import does. In production the
         // importer uses the 30 s default; tests use a zero period for speed.
         _quietPeriod = (importer as SafeImporter)?.QuietPeriod ?? SafeImporter.DefaultQuietPeriod;
@@ -430,11 +433,16 @@ public sealed class DownloadService
         await using var db = await _db.CreateDbContextAsync(ct);
         var jobs = await db.DownloadJobs.Where(j => j.Status == DownloadStatus.Completed).ToListAsync(ct);
         var total = new ImportRunSummary(0, 0, 0, 0, "");
+        var probeKeys = new List<string>();
         foreach (var job in jobs)
         {
-            var one = await ImportJobAsync(db, job, dryRun, mediaRoot, torrentRoot, ct);
+            var one = await ImportJobAsync(db, job, dryRun, mediaRoot, torrentRoot, probeKeys, ct);
             total = new ImportRunSummary(total.FilesConsidered + one.FilesConsidered, total.Imported + one.Imported, total.Failed + one.Failed, total.DryRun + one.DryRun, "");
             await db.SaveChangesAsync(ct);
+            // Probing queues only after the import is saved, in the background; it can never
+            // fail or block importing, and failures are recorded on the file rows.
+            _probe?.QueueProbeKeys(probeKeys);
+            probeKeys.Clear();
         }
         var msg = dryRun ? $"Dry run: {total.DryRun} file(s) planned, {total.Failed} problem(s)" : $"Imported {total.Imported} file(s), {total.Failed} failed";
         return total with { Message = msg };
@@ -443,7 +451,7 @@ public sealed class DownloadService
     /// <summary>Imports one Completed job (bulk import engine). Every file outcome is recorded,
     /// even when the importer itself throws, so a failure can never silently abort the run or
     /// lose the error. A dry run writes nothing at all: no job change, no record, no file.</summary>
-    private async Task<ImportRunSummary> ImportJobAsync(OneArrDbContext db, DownloadJob job, bool dryRun, string mediaRoot, string torrentRoot, CancellationToken ct)
+    private async Task<ImportRunSummary> ImportJobAsync(OneArrDbContext db, DownloadJob job, bool dryRun, string mediaRoot, string torrentRoot, List<string> probeKeys, CancellationToken ct)
     {
         if (job.Status != DownloadStatus.Completed)
             return new ImportRunSummary(0, 0, 1, 0, "Only completed downloads can be imported");
@@ -548,7 +556,7 @@ public sealed class DownloadService
             {
                 await RecycleReplacedFilesAsync(db, media, job, importedFiles, ct);
                 await MarkHaveFileAsync(db, job, media, matchedEpisodeIds, ct);
-                await LinkImportedFilesAsync(db, media, importedFiles, ct, job.ReleaseTitle);
+                await LinkImportedFilesAsync(db, media, importedFiles, ct, job.ReleaseTitle, probeKeys);
                 if (unmatched.Count > 0)
                 {
                     tracked.Status = DownloadStatus.Completed;
@@ -592,7 +600,7 @@ public sealed class DownloadService
     /// availability is backed by verified file associations instead of bare HasFile flags. Rows
     /// are keyed by PathKey (the same key the library reconciler uses), so a rescan or a
     /// re-import reuses the row instead of duplicating it, and episode links are unioned.</summary>
-    private async Task LinkImportedFilesAsync(OneArrDbContext db, MediaItem media, List<(string Dest, List<int> Episodes)> files, CancellationToken ct, string? releaseTitle = null)
+    private async Task LinkImportedFilesAsync(OneArrDbContext db, MediaItem media, List<(string Dest, List<int> Episodes)> files, CancellationToken ct, string? releaseTitle = null, List<string>? probeKeys = null)
     {
         var now = _time.GetUtcNow();
         // Quality comes from the release name: a renamed file may no longer carry it.
@@ -619,6 +627,8 @@ public sealed class DownloadService
             else
             {
                 row.Path = dest;
+                // A replaced file (same path, new size) must not keep the old file's probe data.
+                MediaProbeService.ClearIfSizeChanged(row, size);
                 row.SizeBytes = size;
                 row.Status = MediaFileStatus.Present;
                 row.MediaItemId = media.Id;
@@ -632,6 +642,7 @@ public sealed class DownloadService
                 foreach (var ep in episodeIds.Where(e => !have.Contains(e)))
                     db.MediaFileEpisodes.Add(new MediaFileEpisode { MediaFileId = row.Id, EpisodeId = ep });
             }
+            if (row.ProbedAtUtc is null) probeKeys?.Add(key);
         }
     }
 
@@ -907,6 +918,7 @@ public sealed class DownloadService
             throw new ArgumentException("Root folder is outside the configured media root");
         }
         int imported = 0, failed = 0, unmatched = 0;
+        var probeKeys = new List<string>();
         var jobFailed = false;
         var jobDeferred = false;
         var matchedEpisodeIds = new HashSet<int>();
@@ -993,7 +1005,7 @@ public sealed class DownloadService
             {
                 await RecycleReplacedFilesAsync(db, media, job, importedFiles, ct);
                 await MarkHaveFileAsync(db, job, media, matchedEpisodeIds, ct);
-                await LinkImportedFilesAsync(db, media, importedFiles, ct, job.ReleaseTitle);
+                await LinkImportedFilesAsync(db, media, importedFiles, ct, job.ReleaseTitle, probeKeys);
                 if (unmatched > 0)
                 {
                     tracked.Status = DownloadStatus.Completed;
@@ -1009,6 +1021,8 @@ public sealed class DownloadService
             }
         }
         await db.SaveChangesAsync(ct);
+        // As in bulk import: probing queues after the save and never blocks or fails the import.
+        _probe?.QueueProbeKeys(probeKeys);
         return new ImportPreviewDto(preview.Id, job.Id, preview.CreatedAt, stored, preview.Fingerprint);
     }
 
