@@ -47,7 +47,7 @@ public static class ApiEndpoints
     public sealed record MonitoringSyncPreview(List<MonitoringChange> Changes, List<string> UnmatchedTitles, int SkippedNoTmdb, int ItemsChecked, List<string> EpisodesUnknownTitles);
     public sealed record MonitoringSyncBody(string Kind, string BaseUrl, string ApiKey, bool? Apply = null, MonitoringSyncPreview? Preview = null);
     public sealed record LibraryRootBody(string Type, string Path, string? Label);
-    public sealed record UnmatchedSelectionBody(string Type, string ProviderId, string RootFolder);
+    public sealed record UnmatchedSelectionBody(string Type, string ProviderId, string RootFolder, string? SamplePath = null);
     public sealed record UnmatchedApplyBody(List<UnmatchedSelectionBody>? Selections, bool Monitored = true);
     public sealed record PathMappingBody(string Type, string SourcePrefix, string TargetPrefix);
     public sealed record ApplyBody(List<string>? ExcludePaths, bool? AcknowledgeUnmatched);
@@ -1109,7 +1109,7 @@ public static class ApiEndpoints
             if (body.Selections is not { Count: > 0 })
                 throw new ArgumentException("Choose at least one title to create");
             var selections = body.Selections
-                .Select(s => new UnmatchedSelection(ParseType(s.Type), s.ProviderId, s.RootFolder))
+                .Select(s => new UnmatchedSelection(ParseType(s.Type), s.ProviderId, s.RootFolder, s.SamplePath))
                 .ToList();
             return Results.Ok(await unmatched.ApplyAsync(selections, body.Monitored, ct));
         });
