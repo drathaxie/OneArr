@@ -1,6 +1,6 @@
 {
   "source": "Prowlarr/Indexers + Prowlarr/Prowlarr",
-  "sourceMetadataHash": "a8d2c8e812e02947",
+  "sourceMetadataHash": "11d417088ccef3cf",
   "definitionPaths": [
     "definitions/v11/0dayfiles-api.yml",
     "definitions/v11/0daykiev.yml",
@@ -28,8 +28,10 @@
     "definitions/v11/alingpt-api.yml",
     "definitions/v11/alingpt.yml",
     "definitions/v11/amigosshare.yml",
+    "definitions/v11/angel-of-liberty.yml",
     "definitions/v11/anibt.yml",
     "definitions/v11/animebybelka.yml",
+    "definitions/v11/animecove-api.yml",
     "definitions/v11/animelayer.yml",
     "definitions/v11/animetorrentsro.yml",
     "definitions/v11/animetosho-xyz.yml",
@@ -68,6 +70,7 @@
     "definitions/v11/bitporn.yml",
     "definitions/v11/bitturk.yml",
     "definitions/v11/bjshare.yml",
+    "definitions/v11/bluebird.yml",
     "definitions/v11/blueroms.yml",
     "definitions/v11/bluetorrents.yml",
     "definitions/v11/bluraytracker.yml",
@@ -283,6 +286,7 @@
     "definitions/v11/magico.yml",
     "definitions/v11/magnetcat.yml",
     "definitions/v11/magnetdownload.yml",
+    "definitions/v11/magnetissimo.yml",
     "definitions/v11/majomparade.yml",
     "definitions/v11/malayabits-api.yml",
     "definitions/v11/march.yml",
@@ -291,7 +295,6 @@
     "definitions/v11/mazepa.yml",
     "definitions/v11/mdan.yml",
     "definitions/v11/megapeer.yml",
-    "definitions/v11/memphis.yml",
     "definitions/v11/mesevilag.yml",
     "definitions/v11/metalguru.yml",
     "definitions/v11/metaltracker.yml",
@@ -424,7 +427,6 @@
     "definitions/v11/rockethd.yml",
     "definitions/v11/romanianmetaltorrents.yml",
     "definitions/v11/rousi-pro.yml",
-    "definitions/v11/rudub.yml",
     "definitions/v11/rustorka.yml",
     "definitions/v11/rutor.yml",
     "definitions/v11/sagmire.yml",
@@ -853,6 +855,14 @@
       "tv": true
     },
     {
+      "path": "definitions/v11/angel-of-liberty.yml",
+      "name": "Angel-of-Liberty",
+      "privacy": "private",
+      "language": "de-DE",
+      "movies": true,
+      "tv": true
+    },
+    {
       "path": "definitions/v11/anibt.yml",
       "name": "Anibt",
       "privacy": "public",
@@ -865,6 +875,14 @@
       "name": "Anime by Belka",
       "privacy": "semi-private",
       "language": "ru-RU",
+      "movies": true,
+      "tv": true
+    },
+    {
+      "path": "definitions/v11/animecove-api.yml",
+      "name": "AnimeCove (API)",
+      "privacy": "private",
+      "language": "en-US",
       "movies": true,
       "tv": true
     },
@@ -1169,6 +1187,14 @@
       "name": "BJ-Share",
       "privacy": "private",
       "language": "pt-BR",
+      "movies": true,
+      "tv": true
+    },
+    {
+      "path": "definitions/v11/bluebird.yml",
+      "name": "BlueBird",
+      "privacy": "private",
+      "language": "ru-RU",
       "movies": true,
       "tv": true
     },
@@ -2893,6 +2919,14 @@
       "tv": false
     },
     {
+      "path": "definitions/v11/magnetissimo.yml",
+      "name": "Magnetissimo (Local DHT)",
+      "privacy": "public",
+      "language": "en-US",
+      "movies": true,
+      "tv": true
+    },
+    {
       "path": "definitions/v11/majomparade.yml",
       "name": "Majomparádé",
       "privacy": "private",
@@ -2953,14 +2987,6 @@
       "name": "MegaPeer",
       "privacy": "public",
       "language": "ru-RU",
-      "movies": true,
-      "tv": true
-    },
-    {
-      "path": "definitions/v11/memphis.yml",
-      "name": "Memphis",
-      "privacy": "private",
-      "language": "fr-FR",
       "movies": true,
       "tv": true
     },
@@ -4018,14 +4044,6 @@
       "privacy": "private",
       "language": "zh-CN",
       "movies": true,
-      "tv": true
-    },
-    {
-      "path": "definitions/v11/rudub.yml",
-      "name": "RUDUB",
-      "privacy": "semi-private",
-      "language": "ru-RU",
-      "movies": false,
       "tv": true
     },
     {
