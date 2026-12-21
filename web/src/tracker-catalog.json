@@ -1,6 +1,6 @@
 {
   "source": "Prowlarr/Indexers + Prowlarr/Prowlarr",
-  "sourceMetadataHash": "11d417088ccef3cf",
+  "sourceMetadataHash": "3b435adfa1b44580",
   "definitionPaths": [
     "definitions/v11/0dayfiles-api.yml",
     "definitions/v11/0daykiev.yml",
@@ -15,6 +15,7 @@
     "definitions/v11/4thd.yml",
     "definitions/v11/52bt.yml",
     "definitions/v11/52pt.yml",
+    "definitions/v11/97d.yml",
     "definitions/v11/Bittorrentfiles.yml",
     "definitions/v11/abnormal-api.yml",
     "definitions/v11/abtorrents.yml",
@@ -25,8 +26,6 @@
     "definitions/v11/aidoruonline.yml",
     "definitions/v11/aither-api.yml",
     "definitions/v11/alabala-api.yml",
-    "definitions/v11/alingpt-api.yml",
-    "definitions/v11/alingpt.yml",
     "definitions/v11/amigosshare.yml",
     "definitions/v11/angel-of-liberty.yml",
     "definitions/v11/anibt.yml",
@@ -125,7 +124,6 @@
     "definitions/v11/datascene-api.yml",
     "definitions/v11/daxiangjiao-api.yml",
     "definitions/v11/daxiangjiao.yml",
-    "definitions/v11/deep-water-api.yml",
     "definitions/v11/deildu.yml",
     "definitions/v11/depthstudio-api.yml",
     "definitions/v11/depthstudio.yml",
@@ -435,6 +433,7 @@
     "definitions/v11/sbpt.yml",
     "definitions/v11/scenerush.yml",
     "definitions/v11/scenetime-api.yml",
+    "definitions/v11/secretcinema.yml",
     "definitions/v11/seedcore-api.yml",
     "definitions/v11/seedfile.yml",
     "definitions/v11/seedpool-api.yml",
@@ -516,13 +515,11 @@
     "definitions/v11/torrentleech.yml",
     "definitions/v11/torrentlt.yml",
     "definitions/v11/torrentmasters.yml",
-    "definitions/v11/torrentproject2.yml",
     "definitions/v11/torrentsome.yml",
     "definitions/v11/torrenttip.yml",
     "definitions/v11/torrenttrader.yml",
     "definitions/v11/totheglory.yml",
     "definitions/v11/totheglory2fa.yml",
-    "definitions/v11/tr4ker.yml",
     "definitions/v11/trackerformers.yml",
     "definitions/v11/trackermk.yml",
     "definitions/v11/trackerzero.yml",
@@ -575,6 +572,7 @@
     "definitions/v11/xwtorrents2fa.yml",
     "definitions/v11/xxxclub.yml",
     "definitions/v11/xxxtor.yml",
+    "definitions/v11/yemapt.yml",
     "definitions/v11/yggreborn-api.yml",
     "definitions/v11/yts.yml",
     "definitions/v11/yuscene-api.yml",
@@ -751,6 +749,14 @@
       "tv": true
     },
     {
+      "path": "definitions/v11/97d.yml",
+      "name": "97D",
+      "privacy": "public",
+      "language": "en-US",
+      "movies": false,
+      "tv": false
+    },
+    {
       "path": "definitions/v11/Bittorrentfiles.yml",
       "name": "Bittorrentfiles",
       "privacy": "private",
@@ -827,22 +833,6 @@
       "name": "AlaBala (API)",
       "privacy": "private",
       "language": "bg-BG",
-      "movies": true,
-      "tv": true
-    },
-    {
-      "path": "definitions/v11/alingpt-api.yml",
-      "name": "alingPT (API)",
-      "privacy": "private",
-      "language": "zh-CN",
-      "movies": true,
-      "tv": true
-    },
-    {
-      "path": "definitions/v11/alingpt.yml",
-      "name": "alingPT",
-      "privacy": "private",
-      "language": "zh-CN",
       "movies": true,
       "tv": true
     },
@@ -1627,14 +1617,6 @@
       "name": "DaXiangJiao (大香蕉)",
       "privacy": "private",
       "language": "zh-CN",
-      "movies": true,
-      "tv": true
-    },
-    {
-      "path": "definitions/v11/deep-water-api.yml",
-      "name": "Deep-Water (API)",
-      "privacy": "private",
-      "language": "de-DE",
       "movies": true,
       "tv": true
     },
@@ -4111,6 +4093,14 @@
       "tv": true
     },
     {
+      "path": "definitions/v11/secretcinema.yml",
+      "name": "Secret Cinema",
+      "privacy": "private",
+      "language": "en-US",
+      "movies": true,
+      "tv": false
+    },
+    {
       "path": "definitions/v11/seedcore-api.yml",
       "name": "SeedCore (API)",
       "privacy": "private",
@@ -4759,14 +4749,6 @@
       "tv": true
     },
     {
-      "path": "definitions/v11/torrentproject2.yml",
-      "name": "TorrentProject2",
-      "privacy": "public",
-      "language": "en-US",
-      "movies": false,
-      "tv": false
-    },
-    {
       "path": "definitions/v11/torrentsome.yml",
       "name": "Torrentsome",
       "privacy": "public",
@@ -4805,14 +4787,6 @@
       "language": "zh-CN",
       "movies": false,
       "tv": false
-    },
-    {
-      "path": "definitions/v11/tr4ker.yml",
-      "name": "TR4KER",
-      "privacy": "semi-private",
-      "language": "fr-FR",
-      "movies": true,
-      "tv": true
     },
     {
       "path": "definitions/v11/trackerformers.yml",
@@ -5227,6 +5201,14 @@
       "name": "xxxtor",
       "privacy": "public",
       "language": "ru-RU",
+      "movies": false,
+      "tv": false
+    },
+    {
+      "path": "definitions/v11/yemapt.yml",
+      "name": "YemaPT",
+      "privacy": "private",
+      "language": "zh-CN",
       "movies": false,
       "tv": false
     },
