@@ -1,6 +1,6 @@
 {
   "source": "Prowlarr/Indexers + Prowlarr/Prowlarr",
-  "sourceMetadataHash": "3b435adfa1b44580",
+  "sourceMetadataHash": "4bc2264f08eb7232",
   "definitionPaths": [
     "definitions/v11/0dayfiles-api.yml",
     "definitions/v11/0daykiev.yml",
@@ -44,7 +44,6 @@
     "definitions/v11/arabtorrents.yml",
     "definitions/v11/asiancinema.yml",
     "definitions/v11/asiandvdclub.yml",
-    "definitions/v11/astratorrent.yml",
     "definitions/v11/audiences.yml",
     "definitions/v11/audionews.yml",
     "definitions/v11/aussierules.yml",
@@ -70,11 +69,11 @@
     "definitions/v11/bitturk.yml",
     "definitions/v11/bjshare.yml",
     "definitions/v11/bluebird.yml",
-    "definitions/v11/blueroms.yml",
     "definitions/v11/bluetorrents.yml",
     "definitions/v11/bluraytracker.yml",
     "definitions/v11/blutopia-api.yml",
     "definitions/v11/booktracker.yml",
+    "definitions/v11/bookvault-api.yml",
     "definitions/v11/bootytape.yml",
     "definitions/v11/borgzelle.yml",
     "definitions/v11/boxingtorrents.yml",
@@ -157,9 +156,6 @@
     "definitions/v11/explosiv-world.yml",
     "definitions/v11/extratorrent-st.yml",
     "definitions/v11/extremebits.yml",
-    "definitions/v11/eztv.yml",
-    "definitions/v11/eztvl.yml",
-    "definitions/v11/f1carreras-api.yml",
     "definitions/v11/fanoin.yml",
     "definitions/v11/fappaizuri.yml",
     "definitions/v11/fappaizuri2fa.yml",
@@ -193,8 +189,6 @@
     "definitions/v11/hd-club.yml",
     "definitions/v11/hd-unit3d-api.yml",
     "definitions/v11/hdarea.yml",
-    "definitions/v11/hdbao-api.yml",
-    "definitions/v11/hdbao.yml",
     "definitions/v11/hdc.yml",
     "definitions/v11/hdchina.yml",
     "definitions/v11/hdclone.yml",
@@ -212,6 +206,7 @@
     "definitions/v11/hdspacecookie.yml",
     "definitions/v11/hdtime.yml",
     "definitions/v11/hdtorrents.yml",
+    "definitions/v11/hdtorrents2fa.yml",
     "definitions/v11/hdtorrentsit.yml",
     "definitions/v11/hdturk.yml",
     "definitions/v11/hdu.yml",
@@ -336,6 +331,7 @@
     "definitions/v11/nordicbytes.yml",
     "definitions/v11/nordicquality.yml",
     "definitions/v11/nostradamus.yml",
+    "definitions/v11/novahd-api.yml",
     "definitions/v11/novahd.yml",
     "definitions/v11/nyaasi.yml",
     "definitions/v11/okpt.yml",
@@ -358,6 +354,7 @@
     "definitions/v11/peeratiko.yml",
     "definitions/v11/peergarden.yml",
     "definitions/v11/peersfm.yml",
+    "definitions/v11/pepetorrent.yml",
     "definitions/v11/phoenixproject.yml",
     "definitions/v11/phoenixpt-api.yml",
     "definitions/v11/phoenixpt.yml",
@@ -392,10 +389,9 @@
     "definitions/v11/ptlgs.yml",
     "definitions/v11/ptsbao-api.yml",
     "definitions/v11/ptsbao.yml",
-    "definitions/v11/ptskit-api.yml",
-    "definitions/v11/ptskit.yml",
     "definitions/v11/pttey.yml",
     "definitions/v11/pttime.yml",
+    "definitions/v11/ptying.yml",
     "definitions/v11/ptzone-api.yml",
     "definitions/v11/ptzone.yml",
     "definitions/v11/punkshorror.yml",
@@ -416,6 +412,7 @@
     "definitions/v11/redangel.yml",
     "definitions/v11/redstartorrent.yml",
     "definitions/v11/reelflix-api.yml",
+    "definitions/v11/retroflix.yml",
     "definitions/v11/retromoviesclub-api.yml",
     "definitions/v11/retrotoon.yml",
     "definitions/v11/rgfootball.yml",
@@ -457,12 +454,13 @@
     "definitions/v11/sosulki.yml",
     "definitions/v11/soulvoice-api.yml",
     "definitions/v11/soulvoice.yml",
+    "definitions/v11/speedapp.yml",
     "definitions/v11/speedmasterhd.yml",
     "definitions/v11/spiritofrevolution.yml",
     "definitions/v11/sportscora.yml",
     "definitions/v11/sportscult.yml",
-    "definitions/v11/sportshd-api.yml",
     "definitions/v11/springsunday.yml",
+    "definitions/v11/stageabove-api.yml",
     "definitions/v11/stellarwinds.yml",
     "definitions/v11/sukebeinyaasi.yml",
     "definitions/v11/superbits.yml",
@@ -502,7 +500,6 @@
     "definitions/v11/torrent9.yml",
     "definitions/v11/torrentbd.yml",
     "definitions/v11/torrentby.yml",
-    "definitions/v11/torrentbyte.yml",
     "definitions/v11/torrentccf.yml",
     "definitions/v11/torrentclaw.yml",
     "definitions/v11/torrentdd.yml",
@@ -553,6 +550,7 @@
     "definitions/v11/vsthouse.yml",
     "definitions/v11/vstorrent.yml",
     "definitions/v11/vsttorrents.yml",
+    "definitions/v11/vultu.yml",
     "definitions/v11/whiteangel.yml",
     "definitions/v11/wihd.yml",
     "definitions/v11/wintersakura.yml",
@@ -981,14 +979,6 @@
       "tv": true
     },
     {
-      "path": "definitions/v11/astratorrent.yml",
-      "name": "AstraTorrent",
-      "privacy": "private",
-      "language": "fr-FR",
-      "movies": true,
-      "tv": true
-    },
-    {
       "path": "definitions/v11/audiences.yml",
       "name": "Audiences",
       "privacy": "private",
@@ -1189,14 +1179,6 @@
       "tv": true
     },
     {
-      "path": "definitions/v11/blueroms.yml",
-      "name": "BlueRoms",
-      "privacy": "public",
-      "language": "en-US",
-      "movies": false,
-      "tv": false
-    },
-    {
       "path": "definitions/v11/bluetorrents.yml",
       "name": "BlueTorrents",
       "privacy": "private",
@@ -1225,6 +1207,14 @@
       "name": "BookTracker",
       "privacy": "semi-private",
       "language": "ru-RU",
+      "movies": false,
+      "tv": false
+    },
+    {
+      "path": "definitions/v11/bookvault-api.yml",
+      "name": "BookVault (API)",
+      "privacy": "private",
+      "language": "en-US",
       "movies": false,
       "tv": false
     },
@@ -1885,30 +1875,6 @@
       "tv": true
     },
     {
-      "path": "definitions/v11/eztv.yml",
-      "name": "EZTV",
-      "privacy": "public",
-      "language": "en-US",
-      "movies": false,
-      "tv": false
-    },
-    {
-      "path": "definitions/v11/eztvl.yml",
-      "name": "EZTVL",
-      "privacy": "semi-private",
-      "language": "en-US",
-      "movies": false,
-      "tv": false
-    },
-    {
-      "path": "definitions/v11/f1carreras-api.yml",
-      "name": "F1Carreras (API)",
-      "privacy": "private",
-      "language": "es-MX",
-      "movies": true,
-      "tv": true
-    },
-    {
       "path": "definitions/v11/fanoin.yml",
       "name": "FANO.IN",
       "privacy": "private",
@@ -2173,22 +2139,6 @@
       "tv": true
     },
     {
-      "path": "definitions/v11/hdbao-api.yml",
-      "name": "HDBao (API)",
-      "privacy": "private",
-      "language": "zh-CN",
-      "movies": true,
-      "tv": true
-    },
-    {
-      "path": "definitions/v11/hdbao.yml",
-      "name": "HDBao",
-      "privacy": "private",
-      "language": "zh-CN",
-      "movies": true,
-      "tv": true
-    },
-    {
       "path": "definitions/v11/hdc.yml",
       "name": "HDCiTY",
       "privacy": "private",
@@ -2319,6 +2269,14 @@
     {
       "path": "definitions/v11/hdtorrents.yml",
       "name": "HD-Torrents",
+      "privacy": "private",
+      "language": "en-US",
+      "movies": true,
+      "tv": true
+    },
+    {
+      "path": "definitions/v11/hdtorrents2fa.yml",
+      "name": "HD-Torrents (2FA)",
       "privacy": "private",
       "language": "en-US",
       "movies": true,
@@ -3317,6 +3275,14 @@
       "tv": true
     },
     {
+      "path": "definitions/v11/novahd-api.yml",
+      "name": "NovaHD (API)",
+      "privacy": "private",
+      "language": "zh-CN",
+      "movies": true,
+      "tv": true
+    },
+    {
       "path": "definitions/v11/novahd.yml",
       "name": "NovaHD",
       "privacy": "private",
@@ -3489,6 +3455,14 @@
       "name": "Peers.FM",
       "privacy": "private",
       "language": "ru-RU",
+      "movies": true,
+      "tv": true
+    },
+    {
+      "path": "definitions/v11/pepetorrent.yml",
+      "name": "pepetorrent",
+      "privacy": "private",
+      "language": "fr-FR",
       "movies": true,
       "tv": true
     },
@@ -3765,22 +3739,6 @@
       "tv": true
     },
     {
-      "path": "definitions/v11/ptskit-api.yml",
-      "name": "PTSKIT (API)",
-      "privacy": "private",
-      "language": "zh-CN",
-      "movies": true,
-      "tv": true
-    },
-    {
-      "path": "definitions/v11/ptskit.yml",
-      "name": "PTSKIT",
-      "privacy": "private",
-      "language": "zh-CN",
-      "movies": true,
-      "tv": true
-    },
-    {
       "path": "definitions/v11/pttey.yml",
       "name": "PTTey",
       "privacy": "private",
@@ -3791,6 +3749,14 @@
     {
       "path": "definitions/v11/pttime.yml",
       "name": "PTTime",
+      "privacy": "private",
+      "language": "zh-CN",
+      "movies": true,
+      "tv": true
+    },
+    {
+      "path": "definitions/v11/ptying.yml",
+      "name": "PTYING (樱花)",
       "privacy": "private",
       "language": "zh-CN",
       "movies": true,
@@ -3955,6 +3921,14 @@
       "language": "en-US",
       "movies": true,
       "tv": false
+    },
+    {
+      "path": "definitions/v11/retroflix.yml",
+      "name": "RetroFlix",
+      "privacy": "private",
+      "language": "en-US",
+      "movies": true,
+      "tv": true
     },
     {
       "path": "definitions/v11/retromoviesclub-api.yml",
@@ -4285,6 +4259,14 @@
       "tv": true
     },
     {
+      "path": "definitions/v11/speedapp.yml",
+      "name": "SpeedApp",
+      "privacy": "private",
+      "language": "ro-RO",
+      "movies": true,
+      "tv": true
+    },
+    {
       "path": "definitions/v11/speedmasterhd.yml",
       "name": "Speedmaster HD",
       "privacy": "private",
@@ -4317,16 +4299,16 @@
       "tv": true
     },
     {
-      "path": "definitions/v11/sportshd-api.yml",
-      "name": "SportsHD (API)",
+      "path": "definitions/v11/springsunday.yml",
+      "name": "SpringSunday",
       "privacy": "private",
-      "language": "en-US",
-      "movies": false,
+      "language": "zh-CN",
+      "movies": true,
       "tv": true
     },
     {
-      "path": "definitions/v11/springsunday.yml",
-      "name": "SpringSunday",
+      "path": "definitions/v11/stageabove-api.yml",
+      "name": "StageAbove (API)",
       "privacy": "private",
       "language": "zh-CN",
       "movies": true,
@@ -4643,14 +4625,6 @@
       "language": "ru-RU",
       "movies": false,
       "tv": false
-    },
-    {
-      "path": "definitions/v11/torrentbyte.yml",
-      "name": "TorrentByte",
-      "privacy": "public",
-      "language": "en-US",
-      "movies": true,
-      "tv": true
     },
     {
       "path": "definitions/v11/torrentccf.yml",
@@ -5051,6 +5025,14 @@
       "language": "en-US",
       "movies": false,
       "tv": false
+    },
+    {
+      "path": "definitions/v11/vultu.yml",
+      "name": "vultu",
+      "privacy": "private",
+      "language": "pt-BR",
+      "movies": true,
+      "tv": true
     },
     {
       "path": "definitions/v11/whiteangel.yml",
